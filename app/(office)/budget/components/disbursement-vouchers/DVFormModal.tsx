@@ -153,12 +153,12 @@ export default function DVFormModal({
   // ============================================================
 
   const totalDeductions = useMemo(() => {
-  return deductions.reduce(
-    (sum, deduction) =>
-      sum + (Number(deduction.deduction_amount) || 0),
-    0
-  );
-}, [deductions]);
+    return deductions.reduce(
+      (sum, deduction) =>
+        sum + (Number(deduction.deduction_amount) || 0),
+      0
+    );
+  }, [deductions]);
 
   // ============================================================
   // NET AMOUNT DUE
@@ -167,6 +167,14 @@ export default function DVFormModal({
   const netAmountDue = useMemo(() => {
     return grandTotal - totalDeductions;
   }, [grandTotal, totalDeductions]);
+
+  // ============================================================
+  // BASIC AMOUNT FOR DEDUCTION MODAL
+  // Percentage deductions are based on the original gross DV total.
+  // Adding/editing/removing deductions must never change the basis.
+  // ============================================================
+
+  const deductionBasicAmount = grandTotal;
 
   // ============================================================
   // ADD OBR
@@ -185,9 +193,9 @@ export default function DVFormModal({
 
     const obligationAmount = Number(
       obr.obligation_amount ??
-      obr.total_allocation ??
-      obr.total_amount ??
-      0
+        obr.total_allocation ??
+        obr.total_amount ??
+        0
     );
 
     const newItem: DVItem = {
@@ -196,7 +204,7 @@ export default function DVFormModal({
       obr_id: obr.id,
       obr_no: obr.obr_number,
 
-      // FIX: COPY PAYEE FROM THE SELECTED OBR
+      // COPY PAYEE FROM THE SELECTED OBR
       payee: obr.payee || "",
 
       office_name: obr.office_name || "",
@@ -397,8 +405,17 @@ export default function DVFormModal({
         // GROSS
         grand_total: grandTotal,
 
-        // DEDUCTIONS
-        deductions,
+        // DEDUCTIONS: map frontend fields to the API/database fields
+        deductions: deductions.map((deduction) => ({
+          deduction_type: deduction.deduction_name,
+          computation_mode: deduction.deduction_type,
+          // Send the percentage RATE separately from the computed peso amount.
+          rate: Number(deduction.rate) || 0,
+          total_deduction_amount: Number(
+            deduction.deduction_amount
+          ),
+          remarks: deduction.remarks ?? null,
+        })),
 
         total_deductions: totalDeductions,
 
@@ -427,6 +444,7 @@ export default function DVFormModal({
       <div className="flex h-[94vh] max-h-[900px] w-full max-w-7xl flex-col overflow-hidden rounded-lg border border-slate-200 bg-[#F8FAFC] shadow-2xl">
 
         {/* HEADER */}
+
         <header className="flex shrink-0 items-center justify-between border-b border-[#C7D8E3] bg-[#D6E5EF] px-4 py-2.5">
           <div className="flex items-center gap-3">
             <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[#83A8C5] text-white">
@@ -459,9 +477,11 @@ export default function DVFormModal({
           className="flex min-h-0 flex-1 flex-col"
         >
           {/* DESKTOP 9/3 GRID */}
+
           <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-hidden p-3 lg:grid-cols-12">
 
             {/* LEFT COLUMN - 9/12 */}
+
             <div className="flex min-h-0 flex-col gap-3 overflow-hidden lg:col-span-9">
 
               {error && (
@@ -474,6 +494,7 @@ export default function DVFormModal({
               )}
 
               {/* VOUCHER DETAILS */}
+
               <section className="shrink-0 rounded-md border border-slate-200 bg-white p-3">
                 <div className="mb-2 flex items-center gap-2 text-xs font-semibold text-[#557992]">
                   <Receipt size={14} />
@@ -555,6 +576,7 @@ export default function DVFormModal({
               </section>
 
               {/* OBR SECTION */}
+
               <section className="flex min-h-0 flex-1 flex-col rounded-md border border-slate-200 bg-white p-2">
 
                 <div className="mb-2 flex shrink-0 items-center justify-between border-b border-slate-200 pb-2">
@@ -585,6 +607,7 @@ export default function DVFormModal({
                 </div>
 
                 {/* OBR CONTENT */}
+
                 <div className="min-h-0 flex-1 overflow-hidden">
                   <DVItems items={items} onChange={setItems} />
                 </div>
@@ -602,9 +625,11 @@ export default function DVFormModal({
             </div>
 
             {/* RIGHT COLUMN - 3/12 */}
+
             <div className="flex min-h-0 flex-col gap-3 overflow-hidden lg:col-span-3">
 
               {/* DEDUCTIONS */}
+
               <section className="flex min-h-0 flex-1 flex-col rounded-md border border-slate-200 bg-white p-2.5">
 
                 <div className="mb-1.5 flex shrink-0 items-center justify-between border-b border-slate-200 pb-1.5">
@@ -630,6 +655,7 @@ export default function DVFormModal({
                 </div>
 
                 {/* DEDUCTION LIST */}
+
                 <div className="min-h-0 flex-1 overflow-auto">
                   <div style={{ zoom: 0.88 }}>
                     <DVDeductionItems
@@ -652,6 +678,7 @@ export default function DVFormModal({
               </section>
 
               {/* AMOUNT SUMMARY */}
+
               <section className="shrink-0 rounded-md border border-slate-200 bg-white p-3">
                 <h3 className="mb-2 text-xs font-semibold text-slate-700">
                   DV Amount Summary
@@ -693,8 +720,8 @@ export default function DVFormModal({
           </div>
 
           {/* FOOTER */}
-          <footer className="flex shrink-0 items-center justify-between border-t border-slate-200 bg-white px-4 py-2.5">
 
+          <footer className="flex shrink-0 items-center justify-between border-t border-slate-200 bg-white px-4 py-2.5">
             <div>
               <p className="text-[9px] font-semibold text-slate-400">
                 NET AMOUNT DUE
@@ -731,6 +758,7 @@ export default function DVFormModal({
         </form>
 
         {/* SELECT OBR MODAL */}
+
         {showOBRModal && (
           <SelectOBRModal
             obrs={obrs}
@@ -741,9 +769,11 @@ export default function DVFormModal({
         )}
 
         {/* DEDUCTION MODAL */}
+
         {showDeductionModal && (
           <DVDeductionModal
             items={items}
+            basicAmount={deductionBasicAmount}
             initialData={editingDeduction}
             onClose={() => {
               setShowDeductionModal(false);

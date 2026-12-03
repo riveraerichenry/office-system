@@ -1,13 +1,8 @@
+
 "use client";
 
 import { useMemo, useState } from "react";
-import {
-  X,
-  Calculator,
-  PencilLine,
-  Receipt,
-} from "lucide-react";
-
+import { X, Calculator, PencilLine, Receipt } from "lucide-react";
 import { generateUUID } from "@/lib/generateUUID";
 
 import type {
@@ -18,10 +13,19 @@ import type {
 
 type Props = {
   items: DVItem[];
+  basicAmount: number;
   onClose: () => void;
   onSave: (deduction: DVDeduction) => void;
   initialData?: DVDeduction | null;
 };
+
+const DEDUCTION_OPTIONS = [
+  "EWT",
+  "Retention",
+  "VAT",
+  "LD",
+  "Others",
+] as const;
 
 const peso = (value: number) =>
   new Intl.NumberFormat("en-PH", {
@@ -38,25 +42,37 @@ const labelClass =
 
 export default function DVDeductionModal({
   items,
+  basicAmount,
   onClose,
   onSave,
   initialData,
 }: Props) {
-  // Kept for compatibility with DVFormModal.
-  // This simplified deduction is no longer allocated per DV item.
   void items;
 
+  const initialName = initialData?.deduction_name ?? "";
+
+  const isCustomName =
+    initialName !== "" &&
+    !DEDUCTION_OPTIONS.slice(0, -1).includes(
+      initialName as (typeof DEDUCTION_OPTIONS)[number]
+    );
+
   const [deductionName, setDeductionName] = useState(
-    initialData?.deduction_name ?? ""
+    isCustomName ? "Others" : initialName
   );
+
+  const [otherDeductionName, setOtherDeductionName] =
+    useState(isCustomName ? initialName : "");
 
   const [deductionType, setDeductionType] =
     useState<DVDeductionComputationMethod>(
-      initialData?.deduction_type ?? "MANUAL"
+      initialData?.deduction_type === "PERCENTAGE"
+        ? "PERCENTAGE"
+        : "FIXED"
     );
 
-  const [basisAmount, setBasisAmount] = useState<number>(
-    Number(initialData?.basis_amount) || 0
+  const [basisAmount] = useState<number>(
+    Number(basicAmount) || 0
   );
 
   const [rate, setRate] = useState<number>(
@@ -73,13 +89,18 @@ export default function DVDeductionModal({
 
   const [error, setError] = useState("");
 
+  const finalDeductionName =
+    deductionName === "Others"
+      ? otherDeductionName.trim()
+      : deductionName;
+
   const computedAmount = useMemo(() => {
-    if (deductionType !== "PERCENTAGE") {
+    if (deductionType === "FIXED") {
       return Number(deductionAmount) || 0;
     }
 
     return Number(
-      ((Number(basisAmount) * Number(rate)) / 100).toFixed(2)
+      ((basisAmount * rate) / 100).toFixed(2)
     );
   }, [deductionType, basisAmount, rate, deductionAmount]);
 
@@ -89,8 +110,7 @@ export default function DVDeductionModal({
     setDeductionType(newType);
     setError("");
 
-    if (newType !== "PERCENTAGE") {
-      setBasisAmount(0);
+    if (newType === "FIXED") {
       setRate(0);
     } else {
       setDeductionAmount(0);
@@ -100,44 +120,55 @@ export default function DVDeductionModal({
   function handleSubmit() {
     setError("");
 
-    if (!deductionName.trim()) {
-      setError("Deduction name is required.");
+    if (!deductionName) {
+      setError("Please select a deduction.");
+      return;
+    }
+
+    if (
+      deductionName === "Others" &&
+      !otherDeductionName.trim()
+    ) {
+      setError("Please specify the deduction name.");
       return;
     }
 
     if (deductionType === "PERCENTAGE") {
       if (basisAmount <= 0) {
-        setError("Basis amount must be greater than zero.");
+        setError("Gross DV amount must be greater than zero.");
         return;
       }
 
-      if (rate < 0) {
-        setError("Rate cannot be negative.");
+      if (!Number.isFinite(rate) || rate <= 0) {
+        setError("Rate must be greater than zero.");
         return;
       }
     } else {
-      if (!Number.isFinite(deductionAmount) || deductionAmount <= 0) {
+      if (
+        !Number.isFinite(deductionAmount) ||
+        deductionAmount <= 0
+      ) {
         setError("Deduction amount must be greater than zero.");
         return;
       }
     }
 
-    if (computedAmount <= 0) {
+    if (!Number.isFinite(computedAmount) || computedAmount <= 0) {
       setError("Deduction amount must be greater than zero.");
       return;
     }
 
     const deduction: DVDeduction = {
       id: initialData?.id ?? generateUUID(),
-      deduction_name: deductionName.trim(),
+      deduction_name: finalDeductionName,
       deduction_type: deductionType,
       basis_amount:
         deductionType === "PERCENTAGE"
-          ? Number(basisAmount)
+          ? basisAmount
           : 0,
       rate:
         deductionType === "PERCENTAGE"
-          ? Number(rate)
+          ? rate
           : 0,
       deduction_amount: Number(computedAmount.toFixed(2)),
       remarks: remarks.trim(),
@@ -203,18 +234,45 @@ export default function DVDeductionModal({
 
               <div className="sm:col-span-2">
                 <label className={labelClass}>
-                  Deduction Name
+                  Deduction
                 </label>
 
-                <input
+                <select
                   value={deductionName}
-                  onChange={(e) =>
-                    setDeductionName(e.target.value)
-                  }
-                  placeholder="e.g. Withholding Tax, Retention, Liquidated Damages"
+                  onChange={(e) => {
+                    setDeductionName(e.target.value);
+                    setError("");
+                  }}
                   className={inputClass}
-                />
+                >
+                  <option value="">Select deduction</option>
+
+                  {DEDUCTION_OPTIONS.map((option) => (
+                    <option key={option} value={option}>
+                      {option}
+                    </option>
+                  ))}
+                </select>
               </div>
+
+              {/* OTHER NAME */}
+
+              {deductionName === "Others" && (
+                <div className="sm:col-span-2">
+                  <label className={labelClass}>
+                    Specify Deduction
+                  </label>
+
+                  <input
+                    value={otherDeductionName}
+                    onChange={(e) =>
+                      setOtherDeductionName(e.target.value)
+                    }
+                    placeholder="Enter deduction name"
+                    className={inputClass}
+                  />
+                </div>
+              )}
 
               {/* TYPE */}
 
@@ -239,10 +297,6 @@ export default function DVDeductionModal({
                   <option value="FIXED">
                     Fixed Amount
                   </option>
-
-                  <option value="MANUAL">
-                    Manual Entry
-                  </option>
                 </select>
               </div>
 
@@ -255,9 +309,7 @@ export default function DVDeductionModal({
 
                 <textarea
                   value={remarks}
-                  onChange={(e) =>
-                    setRemarks(e.target.value)
-                  }
+                  onChange={(e) => setRemarks(e.target.value)}
                   rows={2}
                   placeholder="Optional remarks"
                   className={inputClass}
@@ -269,26 +321,17 @@ export default function DVDeductionModal({
           {/* COMPUTATION */}
 
           <section className="rounded-md border border-slate-200 bg-white p-4">
-
             <div className="mb-4 flex items-center gap-2 border-b border-slate-200 pb-2">
               {deductionType === "PERCENTAGE" ? (
-                <Calculator
-                  size={16}
-                  className="text-[#6689A5]"
-                />
+                <Calculator size={16} className="text-[#6689A5]" />
               ) : (
-                <PencilLine
-                  size={16}
-                  className="text-[#6689A5]"
-                />
+                <PencilLine size={16} className="text-[#6689A5]" />
               )}
 
               <h3 className="text-sm font-semibold text-[#557992]">
                 {deductionType === "PERCENTAGE"
                   ? "Percentage Computation"
-                  : deductionType === "FIXED"
-                    ? "Fixed Deduction Amount"
-                    : "Manual Deduction"}
+                  : "Fixed Deduction Amount"}
               </h3>
             </div>
 
@@ -296,29 +339,25 @@ export default function DVDeductionModal({
 
             {deductionType === "PERCENTAGE" && (
               <div className="space-y-4">
-
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
 
                   {/* BASIS */}
 
                   <div>
                     <label className={labelClass}>
-                      Basis Amount
+                      Gross DV Amount
                     </label>
 
                     <input
                       type="number"
-                      min="0"
-                      step="0.01"
-                      value={basisAmount || ""}
-                      onChange={(e) =>
-                        setBasisAmount(
-                          Number(e.target.value) || 0
-                        )
-                      }
-                      placeholder="0.00"
-                      className={inputClass}
+                      value={basisAmount}
+                      readOnly
+                      className={`${inputClass} bg-slate-100 font-semibold`}
                     />
+
+                    <p className="mt-1 text-[10px] text-slate-400">
+                      Based on the original gross DV amount.
+                    </p>
                   </div>
 
                   {/* RATE */}
@@ -334,9 +373,7 @@ export default function DVDeductionModal({
                       step="0.0001"
                       value={rate || ""}
                       onChange={(e) =>
-                        setRate(
-                          Number(e.target.value) || 0
-                        )
+                        setRate(Number(e.target.value) || 0)
                       }
                       placeholder="0"
                       className={inputClass}
@@ -395,35 +432,7 @@ export default function DVDeductionModal({
                 />
 
                 <p className="mt-1 text-[10px] text-slate-400">
-                  Enter the fixed deduction amount.
-                </p>
-              </div>
-            )}
-
-            {/* MANUAL */}
-
-            {deductionType === "MANUAL" && (
-              <div>
-                <label className={labelClass}>
-                  Deduction Amount
-                </label>
-
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={deductionAmount || ""}
-                  onChange={(e) =>
-                    setDeductionAmount(
-                      Number(e.target.value) || 0
-                    )
-                  }
-                  placeholder="0.00"
-                  className={inputClass}
-                />
-
-                <p className="mt-1 text-[10px] text-slate-400">
-                  Enter the exact deduction amount manually.
+                  Enter the actual deduction amount.
                 </p>
               </div>
             )}
@@ -446,9 +455,7 @@ export default function DVDeductionModal({
               <div className="text-right text-xs text-slate-500">
                 {deductionType === "PERCENTAGE"
                   ? `${rate}%`
-                  : deductionType === "FIXED"
-                    ? "Fixed"
-                    : "Manual"}
+                  : "Fixed"}
               </div>
             </div>
           </section>

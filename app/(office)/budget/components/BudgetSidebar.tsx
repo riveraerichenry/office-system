@@ -90,6 +90,11 @@ const menuGroups = [
             icon: ClipboardCheck,
           },
           {
+            label: "Check Advicing",
+            href: "/budget/check-issuance/check-advice",
+            icon: FileText,
+          },
+          {
             label: "Check Posting",
             href: "/budget/check-issuance/check-posting",
             icon: FileText,

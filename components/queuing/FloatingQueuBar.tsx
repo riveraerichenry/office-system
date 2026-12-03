@@ -54,14 +54,10 @@ export default function FloatingQueueBar() {
 
   useEffect(() => {
     const updatePosition = () => {
-      const width =
-        floatingRef.current?.offsetWidth ?? 320;
+      const width = floatingRef.current?.offsetWidth ?? 320;
 
       setPosition({
-        x: Math.max(
-          8,
-          (window.innerWidth - width) / 2
-        ),
+        x: Math.max(8, (window.innerWidth - width) / 2),
         y: 16,
       });
     };
@@ -85,17 +81,15 @@ export default function FloatingQueueBar() {
 
   useEffect(() => {
     let mounted = true;
-
     let timer: ReturnType<typeof setTimeout> | undefined;
 
     const loadCurrent = async () => {
+      if (!mounted) return;
+
       try {
-        const response = await fetch(
-          "/api/queue/my-current",
-          {
-            cache: "no-store",
-          }
-        );
+        const response = await fetch("/api/queue/my-current", {
+          cache: "no-store",
+        });
 
         if (!mounted) return;
 
@@ -110,22 +104,23 @@ export default function FloatingQueueBar() {
 
         const result = await response.json();
 
-        if (!mounted) return;
-
-        setCurrent(result.current ?? null);
+        if (mounted) {
+          setCurrent(result.current ?? null);
+        }
       } catch (error) {
         if (mounted) {
-          console.warn(
-            "Load current queue error:",
-            error
-          );
+          if (
+            error instanceof Error &&
+            error.name !== "AbortError"
+          ) {
+            console.debug(
+              "Current queue fetch temporarily unavailable."
+            );
+          }
         }
       } finally {
         if (mounted) {
-          timer = setTimeout(
-            loadCurrent,
-            3000
-          );
+          timer = setTimeout(loadCurrent, 3000);
         }
       }
     };
@@ -146,29 +141,21 @@ export default function FloatingQueueBar() {
   ========================================================= */
 
   useEffect(() => {
-    const handleMove = (
-      e: MouseEvent | TouchEvent
-    ) => {
+    const handleMove = (e: MouseEvent | TouchEvent) => {
       if (!dragRef.current) return;
 
       const point =
-        e instanceof TouchEvent
+        "touches" in e
           ? e.touches[0]
           : e;
 
       if (!point) return;
 
-      const dx =
-        point.clientX - dragRef.current.startX;
+      const dx = point.clientX - dragRef.current.startX;
+      const dy = point.clientY - dragRef.current.startY;
 
-      const dy =
-        point.clientY - dragRef.current.startY;
-
-      const width =
-        floatingRef.current?.offsetWidth ?? 320;
-
-      const height =
-        floatingRef.current?.offsetHeight ?? 100;
+      const width = floatingRef.current?.offsetWidth ?? 320;
+      const height = floatingRef.current?.offsetHeight ?? 100;
 
       const newX = Math.max(
         8,
@@ -191,7 +178,7 @@ export default function FloatingQueueBar() {
         y: newY,
       });
 
-      if (e instanceof TouchEvent) {
+      if ("touches" in e) {
         e.preventDefault();
       }
     };
@@ -282,11 +269,7 @@ export default function FloatingQueueBar() {
       const result = await response.json();
 
       if (!response.ok) {
-        alert(
-          result.message ||
-            "Queue operation failed."
-        );
-
+        alert(result.message || "Queue operation failed.");
         return;
       }
 
@@ -295,25 +278,16 @@ export default function FloatingQueueBar() {
       if (queue) {
         setCurrent({
           queue_number: Number(queue.queue_number),
-
           formatted_number:
             queue.formatted_number ??
-            formatQueueNumber(
-              Number(queue.queue_number)
-            ),
-
+            formatQueueNumber(Number(queue.queue_number)),
           called_at: queue.called_at,
         });
       }
     } catch (error) {
-      console.error(
-        "Queue operation error:",
-        error
-      );
+      console.error("Queue operation error:", error);
 
-      alert(
-        "Unable to connect to queue server."
-      );
+      alert("Unable to connect to queue server.");
     } finally {
       setLoading(false);
     }
@@ -375,17 +349,12 @@ export default function FloatingQueueBar() {
           title="Call Next Queue"
         >
           {loading ? (
-            <Loader2
-              size={22}
-              className="animate-spin"
-            />
+            <Loader2 size={22} className="animate-spin" />
           ) : (
             <ArrowRight size={22} />
           )}
 
-          <span className="text-xs">
-            NEXT
-          </span>
+          <span className="text-xs">NEXT</span>
         </button>
 
         {/* EXPAND BUTTON */}
@@ -441,7 +410,6 @@ export default function FloatingQueueBar() {
       </div>
 
       <div className="space-y-4 p-4">
-
         {/* WINDOW SELECT */}
         <div>
           <label className="mb-2 block text-xs font-bold uppercase tracking-wider text-gray-500">
@@ -450,22 +418,16 @@ export default function FloatingQueueBar() {
 
           <select
             value={windowNumber}
-            onChange={(e) =>
-              setWindowNumber(e.target.value)
-            }
+            onChange={(e) => setWindowNumber(e.target.value)}
             className="w-full rounded-xl border border-gray-300 bg-white px-3 py-3 font-bold text-gray-800 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
           >
-            {Array.from(
-              { length: 20 },
-              (_, i) => i + 1
-            ).map((n) => (
-              <option
-                key={n}
-                value={String(n)}
-              >
-                Window {n}
-              </option>
-            ))}
+            {Array.from({ length: 20 }, (_, i) => i + 1).map(
+              (n) => (
+                <option key={n} value={String(n)}>
+                  Window {n}
+                </option>
+              )
+            )}
           </select>
         </div>
 
@@ -486,7 +448,6 @@ export default function FloatingQueueBar() {
 
         {/* BUTTONS */}
         <div className="grid grid-cols-2 gap-3">
-
           {/* NEXT */}
           <button
             disabled={loading}
@@ -494,10 +455,7 @@ export default function FloatingQueueBar() {
             className="flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-4 font-black text-white transition hover:bg-emerald-700 disabled:opacity-50"
           >
             {loading ? (
-              <Loader2
-                className="animate-spin"
-                size={18}
-              />
+              <Loader2 className="animate-spin" size={18} />
             ) : (
               <ArrowRight size={18} />
             )}
@@ -512,17 +470,13 @@ export default function FloatingQueueBar() {
             className="flex items-center justify-center gap-2 rounded-xl bg-orange-500 px-4 py-4 font-black text-white transition hover:bg-orange-600 disabled:opacity-50"
           >
             {loading ? (
-              <Loader2
-                className="animate-spin"
-                size={18}
-              />
+              <Loader2 className="animate-spin" size={18} />
             ) : (
               <RotateCcw size={18} />
             )}
 
             RECALL
           </button>
-
         </div>
       </div>
     </div>

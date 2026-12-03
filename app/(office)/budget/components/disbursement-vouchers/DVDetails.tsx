@@ -1,4 +1,3 @@
-
 "use client";
 
 type Props = {
@@ -12,6 +11,11 @@ type Props = {
   setPayor: (value: string) => void;
   particulars: string;
   setParticulars: (value: string) => void;
+
+  // Summary values
+  allAmount: number;
+  paidAmount: number;
+  deductionsAmount: number;
 };
 
 const inputClass =
@@ -23,6 +27,12 @@ const labelClass =
 const sectionTitleClass =
   "mb-3 border-b border-slate-300 pb-1.5 text-sm font-medium text-[#557992]";
 
+const formatCurrency = (value: number) =>
+  new Intl.NumberFormat("en-PH", {
+    style: "currency",
+    currency: "PHP",
+  }).format(value || 0);
+
 export default function DVDetails(props: Props) {
   return (
     <section>
@@ -31,7 +41,6 @@ export default function DVDetails(props: Props) {
       </h3>
 
       <div className="grid grid-cols-1 gap-x-5 gap-y-3 sm:grid-cols-2 lg:grid-cols-4">
-
         {/* DV NUMBER */}
         <div>
           <label className={labelClass}>
@@ -77,7 +86,7 @@ export default function DVDetails(props: Props) {
           />
         </div>
 
-        {/* PAYOR - READ ONLY */}
+        {/* PAYOR */}
         <div className="sm:col-span-2">
           <label className={labelClass}>
             Payor
@@ -90,7 +99,7 @@ export default function DVDetails(props: Props) {
           />
         </div>
 
-        {/* PARTICULARS - GENERATED FROM OBRS */}
+        {/* PARTICULARS */}
         <div className="sm:col-span-2 lg:col-span-4">
           <label className={labelClass}>
             Particulars
@@ -110,7 +119,42 @@ export default function DVDetails(props: Props) {
             selected OBRs.
           </p>
         </div>
+      </div>
 
+      {/* FINANCIAL SUMMARY */}
+      <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-3">
+        {/* ALL */}
+        <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+          <label className="text-[11px] font-medium text-slate-400">
+            All
+          </label>
+
+          <p className="mt-1 text-lg font-semibold text-slate-800">
+            {formatCurrency(props.allAmount)}
+          </p>
+        </div>
+
+        {/* PAID */}
+        <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+          <label className="text-[11px] font-medium text-slate-400">
+            Paid
+          </label>
+
+          <p className="mt-1 text-lg font-semibold text-emerald-700">
+            {formatCurrency(props.paidAmount)}
+          </p>
+        </div>
+
+        {/* DEDUCTIONS */}
+        <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+          <label className="text-[11px] font-medium text-slate-400">
+            Deductions
+          </label>
+
+          <p className="mt-1 text-lg font-semibold text-rose-700">
+            {formatCurrency(props.deductionsAmount)}
+          </p>
+        </div>
       </div>
     </section>
   );

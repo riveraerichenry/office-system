@@ -10,6 +10,9 @@ import DVDetailsModal, {
   type DVDetailRecord,
 } from "../components/disbursement-vouchers/DVDetailsModal";
 
+import CheckAssignModal from "../components/check-issuance/CheckAssignModal";
+import type { DVRecord as CheckDVRecord } from "../components/check-issuance/AvailableDV";
+
 import type {
   DVFormData,
   DVRecord,
@@ -21,6 +24,40 @@ const API = "/budget/api/disbursement-vouchers";
 const AVAILABLE_OBR_API =
   "/budget/api/disbursement-vouchers/available-obrs";
 
+const BANK_ACCOUNTS_API =
+  "/budget/api/check-issuance/bank-accounts";
+
+// ============================================================
+// TYPES
+// ============================================================
+
+type BankAccount = {
+  id: string;
+  account_number: string;
+  account_code?: string;
+  account_name: string;
+  bank_id?: string;
+  fund_source_id?: string;
+  deposit_label?: string;
+};
+
+type CheckDV = CheckDVRecord & {
+  payor?: string;
+  created_at?: string;
+  updated_at?: string;
+  status?: string;
+
+  obrs?: {
+    id: string;
+    obr_no: string;
+    obr_date?: string;
+    amount?: number | string;
+    particulars?: string;
+    payee?: string;
+    status?: string;
+  }[];
+};
+
 // ============================================================
 // NORMALIZE API RESPONSE
 // ============================================================
@@ -30,6 +67,9 @@ function getArrayResponse(json: any): any[] {
   if (Array.isArray(json?.data)) return json.data;
   if (Array.isArray(json?.obrs)) return json.obrs;
   if (Array.isArray(json?.rows)) return json.rows;
+  if (Array.isArray(json?.bank_accounts)) {
+    return json.bank_accounts;
+  }
 
   return [];
 }
@@ -89,6 +129,131 @@ function normalizeOBR(row: any): OBRRecord {
 }
 
 // ============================================================
+// NORMALIZE BANK ACCOUNT
+// ============================================================
+
+function normalizeBankAccount(
+  account: any
+): BankAccount {
+  return {
+    id: String(account.id ?? ""),
+
+    account_number: String(
+      account.account_number ?? ""
+    ),
+
+    account_code:
+      account.account_code ?? "",
+
+    account_name:
+      account.account_name ??
+      account.name ??
+      "",
+
+    bank_id: account.bank_id,
+    fund_source_id: account.fund_source_id,
+    deposit_label: account.deposit_label,
+  };
+}
+
+// ============================================================
+// NORMALIZE DV FOR CHECK ASSIGNMENT
+// ============================================================
+
+function normalizeDVForCheck(
+  detail: DVDetailRecord
+): CheckDV {
+  const items = Array.isArray(detail.items)
+    ? detail.items
+    : [];
+
+  const obrs = items.map((item: any) => ({
+    id: String(item.id ?? ""),
+
+    obr_no: String(
+      item.obr_no ??
+        item.obr_number ??
+        ""
+    ),
+
+    obr_date: item.obr_date ?? "",
+
+    amount:
+      item.amount ??
+      item.obligation_amount ??
+      0,
+
+    particulars:
+      item.particulars ?? "",
+
+    payee:
+      item.payee ?? detail.payee ?? "",
+
+    status:
+      item.status ?? "",
+  }));
+
+  /*
+   * This adapter maps the DV detail response into the
+   * DVRecord shape expected by CheckAssignModal.
+   *
+   * The cast is isolated here because the source DV
+   * details and the Check Assign module use different
+   * TypeScript types for their data structures.
+   */
+  return {
+    ...detail,
+
+    id: String(detail.id ?? ""),
+    dv_no: String(detail.dv_no ?? ""),
+    dv_date: detail.dv_date ?? "",
+    payee: detail.payee ?? "",
+    payor: detail.payor ?? "",
+    particulars: detail.particulars ?? "",
+    grand_total: Number(detail.grand_total ?? 0),
+    status: detail.status ?? "",
+
+    obrs,
+  } as CheckDV;
+}
+
+// ============================================================
+// FETCH WITH TIMEOUT
+// ============================================================
+
+async function fetchWithTimeout(
+  url: string,
+  options: RequestInit = {},
+  timeoutMs = 15000
+): Promise<Response> {
+  const controller = new AbortController();
+
+  const timeout = setTimeout(() => {
+    controller.abort();
+  }, timeoutMs);
+
+  try {
+    return await fetch(url, {
+      ...options,
+      signal: controller.signal,
+    });
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      error.name === "AbortError"
+    ) {
+      throw new Error(
+        `Request timed out after ${timeoutMs / 1000} seconds.`
+      );
+    }
+
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+// ============================================================
 // PAGE
 // ============================================================
 
@@ -96,14 +261,29 @@ export default function DisbursementVouchersPage() {
   const [rows, setRows] = useState<DVRecord[]>([]);
   const [obrs, setObrs] = useState<OBRRecord[]>([]);
 
+  const [bankAccounts, setBankAccounts] =
+    useState<BankAccount[]>([]);
+
   const [loading, setLoading] = useState(true);
-  const [loadingObrs, setLoadingObrs] = useState(false);
-  const [loadingDetails, setLoadingDetails] = useState(false);
+  const [loadingObrs, setLoadingObrs] =
+    useState(false);
+
+  const [loadingDetails, setLoadingDetails] =
+    useState(false);
+
+  const [loadingBankAccounts, setLoadingBankAccounts] =
+    useState(false);
 
   const [open, setOpen] = useState(false);
 
   const [selectedDV, setSelectedDV] =
     useState<DVDetailRecord | null>(null);
+
+  const [checkDV, setCheckDV] =
+    useState<CheckDV | null>(null);
+
+  const [checkModalOpen, setCheckModalOpen] =
+    useState(false);
 
   // ============================================================
   // FETCH DV LIST
@@ -113,23 +293,25 @@ export default function DisbursementVouchersPage() {
     setLoading(true);
 
     try {
-      const res = await fetch(API, {
-        method: "GET",
-        cache: "no-store",
-      });
+      const res = await fetchWithTimeout(
+        API,
+        {
+          method: "GET",
+          cache: "no-store",
+        }
+      );
 
       const json = await res.json();
 
       if (!res.ok || json.success === false) {
         throw new Error(
           json.message ||
-          json.error ||
-          "Unable to load disbursement vouchers."
+            json.error ||
+            "Unable to load disbursement vouchers."
         );
       }
 
       setRows(getArrayResponse(json));
-
     } catch (error) {
       await Swal.fire(
         "Unable to load",
@@ -138,7 +320,6 @@ export default function DisbursementVouchersPage() {
           : "Request failed.",
         "error"
       );
-
     } finally {
       setLoading(false);
     }
@@ -146,27 +327,28 @@ export default function DisbursementVouchersPage() {
 
   // ============================================================
   // FETCH AVAILABLE OBRS
-  // Uses the separate Available OBR API.
-  // Already attached OBRs are excluded by the API.
   // ============================================================
 
   const fetchObrs = useCallback(async () => {
     setLoadingObrs(true);
 
     try {
-      const res = await fetch(AVAILABLE_OBR_API, {
-        method: "GET",
-        credentials: "include",
-        cache: "no-store",
-      });
+      const res = await fetchWithTimeout(
+        AVAILABLE_OBR_API,
+        {
+          method: "GET",
+          credentials: "include",
+          cache: "no-store",
+        }
+      );
 
       const json = await res.json();
 
       if (!res.ok || json.success === false) {
         throw new Error(
           json.message ||
-          json.error ||
-          "Unable to load available OBR records."
+            json.error ||
+            "Unable to load available OBR records."
         );
       }
 
@@ -186,23 +368,21 @@ export default function DisbursementVouchersPage() {
           "There are no available OBRs for a new disbursement voucher."
         );
       }
-
     } finally {
       setLoadingObrs(false);
     }
   }, []);
 
   // ============================================================
-  // VIEW DV DETAILS
+  // FETCH DV DETAILS
   // ============================================================
 
-  const viewDV = async (row: DVRecord) => {
-    setLoadingDetails(true);
-    setSelectedDV(null);
-
-    try {
-      const res = await fetch(
-        `${API}?id=${encodeURIComponent(row.id)}`,
+  const fetchDVDetails = useCallback(
+    async (
+      dvId: string
+    ): Promise<DVDetailRecord> => {
+      const res = await fetchWithTimeout(
+        `${API}?id=${encodeURIComponent(dvId)}`,
         {
           method: "GET",
           cache: "no-store",
@@ -214,24 +394,41 @@ export default function DisbursementVouchersPage() {
       if (!res.ok || !json.success) {
         throw new Error(
           json.message ||
-          json.error ||
-          "Unable to load voucher details."
+            json.error ||
+            "Unable to load voucher details."
         );
       }
 
       const detail = json.data;
 
-      if (!detail || !Array.isArray(detail.items)) {
+      if (
+        !detail ||
+        !Array.isArray(detail.items)
+      ) {
         throw new Error(
           "The server did not return the attached OBR records."
         );
       }
 
-      console.log("DV DETAILS:", detail);
-      console.log("DV ATTACHED OBRS:", detail.items);
+      return detail as DVDetailRecord;
+    },
+    []
+  );
+
+  // ============================================================
+  // VIEW DV DETAILS
+  // ============================================================
+
+  const viewDV = async (row: DVRecord) => {
+    setLoadingDetails(true);
+    setSelectedDV(null);
+
+    try {
+      const detail = await fetchDVDetails(
+        row.id
+      );
 
       setSelectedDV(detail);
-
     } catch (error) {
       await Swal.fire({
         icon: "error",
@@ -241,11 +438,139 @@ export default function DisbursementVouchersPage() {
             ? error.message
             : "Request failed.",
       });
-
     } finally {
       setLoadingDetails(false);
     }
   };
+
+  // ============================================================
+  // FETCH BANK ACCOUNTS
+  // Uses the existing Check Assign module API.
+  // ============================================================
+
+  const fetchBankAccounts = useCallback(
+    async (): Promise<BankAccount[]> => {
+      setLoadingBankAccounts(true);
+
+      try {
+        const res = await fetchWithTimeout(
+          BANK_ACCOUNTS_API,
+          {
+            method: "GET",
+            credentials: "include",
+            cache: "no-store",
+          }
+        );
+
+        const json = await res.json();
+
+        if (!res.ok || json.success === false) {
+          throw new Error(
+            json.message ||
+              json.error ||
+              "Failed to load bank accounts."
+          );
+        }
+
+        const accounts = getArrayResponse(json)
+          .map(normalizeBankAccount)
+          .filter((account) => account.id);
+
+        setBankAccounts(accounts);
+
+        return accounts;
+      } finally {
+        setLoadingBankAccounts(false);
+      }
+    },
+    []
+  );
+
+  // ============================================================
+  // ISSUE CHECK
+  // Triggered from DVDetailsModal.
+  // ============================================================
+
+  const handleIssueCheck = async (
+    detail: DVDetailRecord
+  ) => {
+    try {
+      let accounts = bankAccounts;
+
+      if (!accounts.length) {
+        accounts = await fetchBankAccounts();
+      }
+
+      if (!accounts.length) {
+        await Swal.fire({
+          icon: "warning",
+          title: "No Bank Accounts",
+          text:
+            "No registered bank accounts are available for check assignment.",
+        });
+
+        return;
+      }
+
+      const normalizedDV =
+        normalizeDVForCheck(detail);
+
+      setCheckDV(normalizedDV);
+      setCheckModalOpen(true);
+    } catch (error) {
+      console.error(
+        "Open check assignment error:",
+        error
+      );
+
+      await Swal.fire({
+        icon: "error",
+        title: "Unable to open Assign Check",
+        text:
+          error instanceof Error
+            ? error.message
+            : "Unable to initialize check assignment.",
+      });
+    }
+  };
+
+  // ============================================================
+  // CLOSE CHECK ASSIGNMENT
+  // ============================================================
+
+  const closeCheckModal = () => {
+    setCheckModalOpen(false);
+    setCheckDV(null);
+  };
+
+  // ============================================================
+  // CHECK ASSIGNMENT SUCCESS
+  // ============================================================
+
+  const handleAssignmentSuccess =
+    async () => {
+      setCheckModalOpen(false);
+      setCheckDV(null);
+
+      // Refresh DV list so the status reflects assignment.
+      await fetchRows();
+
+      // Refresh the currently opened DV details.
+      if (selectedDV?.id) {
+        try {
+          const detail = await fetchDVDetails(
+            selectedDV.id
+          );
+
+          setSelectedDV(detail);
+        } catch (error) {
+          console.error(
+            "Refresh DV details error:",
+            error
+          );
+        }
+      }
+    };
 
   // ============================================================
   // INITIAL LOAD
@@ -259,22 +584,28 @@ export default function DisbursementVouchersPage() {
   // CREATE DV
   // ============================================================
 
-  const createDV = async (data: DVFormData) => {
-    const res = await fetch(API, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
+  const createDV = async (
+    data: DVFormData
+  ) => {
+    const res = await fetchWithTimeout(
+      API,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(data),
       },
-      body: JSON.stringify(data),
-    });
+      20000
+    );
 
     const json = await res.json();
 
     if (!res.ok || !json.success) {
       throw new Error(
         json.message ||
-        json.error ||
-        "Unable to save DV."
+          json.error ||
+          "Unable to save DV."
       );
     }
 
@@ -300,7 +631,6 @@ export default function DisbursementVouchersPage() {
     try {
       await fetchObrs();
       setOpen(true);
-
     } catch (error) {
       await Swal.fire(
         "Unable to load OBRs",
@@ -318,7 +648,6 @@ export default function DisbursementVouchersPage() {
 
   return (
     <main className="space-y-5 p-4 sm:p-6">
-
       <DVTable
         rows={rows}
         loading={loading}
@@ -328,6 +657,7 @@ export default function DisbursementVouchersPage() {
       />
 
       {/* CREATE DV */}
+
       {open && (
         <DVFormModal
           obrs={obrs}
@@ -337,14 +667,27 @@ export default function DisbursementVouchersPage() {
       )}
 
       {/* VIEW DV DETAILS */}
+
       {selectedDV && (
         <DVDetailsModal
           data={selectedDV}
           onClose={() => setSelectedDV(null)}
+          onIssueCheck={handleIssueCheck}
         />
       )}
 
-      {/* LOADING OBRS */}
+      {/* CHECK ASSIGNMENT MODAL */}
+
+      <CheckAssignModal
+        open={checkModalOpen}
+        dv={checkDV}
+        bankAccounts={bankAccounts}
+        onClose={closeCheckModal}
+        onSuccess={handleAssignmentSuccess}
+      />
+
+      {/* LOADING AVAILABLE OBRS */}
+
       {loadingObrs && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/30 p-4">
           <div className="rounded-lg bg-white px-6 py-5 text-sm font-medium text-slate-700 shadow-xl">
@@ -354,6 +697,7 @@ export default function DisbursementVouchersPage() {
       )}
 
       {/* LOADING DV DETAILS */}
+
       {loadingDetails && (
         <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/30 p-4">
           <div className="rounded-lg bg-white px-6 py-5 text-sm font-medium text-slate-700 shadow-xl">
@@ -362,6 +706,15 @@ export default function DisbursementVouchersPage() {
         </div>
       )}
 
+      {/* LOADING BANK ACCOUNTS */}
+
+      {loadingBankAccounts && (
+        <div className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/30 p-4">
+          <div className="rounded-lg bg-white px-6 py-5 text-sm font-medium text-slate-700 shadow-xl">
+            Loading bank accounts...
+          </div>
+        </div>
+      )}
     </main>
   );
 }

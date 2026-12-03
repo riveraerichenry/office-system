@@ -3,17 +3,43 @@ import { NextRequest, NextResponse } from "next/server";
 import { pool } from "@/lib/db";
 
 function toCents(value: any): number {
-    const num = Number(value);
-
-    if (!Number.isFinite(num)) {
+    if (value === null || value === undefined || value === "") {
         throw new Error(`Invalid monetary value: ${value}`);
     }
 
-    return Math.round(num * 100);
+    const str = String(value).trim().replace(/,/g, "");
+
+    if (!/^-?\d+(\.\d+)?$/.test(str)) {
+        throw new Error(`Invalid monetary value: ${value}`);
+    }
+
+    const negative = str.startsWith("-");
+    const absolute = negative ? str.slice(1) : str;
+
+    const [whole, decimal = ""] = absolute.split(".");
+
+    const wholeCents = Number(whole) * 100;
+    const paddedDecimal = decimal.padEnd(3, "0");
+
+    const decimalCents = Number(paddedDecimal.slice(0, 2));
+    const roundingDigit = Number(paddedDecimal[2]);
+
+    const result =
+        wholeCents +
+        decimalCents +
+        (roundingDigit >= 5 ? 1 : 0);
+
+    return negative ? -result : result;
 }
 
 function formatAmount(cents: number): string {
-    return (cents / 100).toFixed(2);
+    const sign = cents < 0 ? "-" : "";
+    const absolute = Math.abs(cents);
+
+    const pesos = Math.floor(absolute / 100);
+    const centavos = absolute % 100;
+
+    return `${sign}${pesos}.${String(centavos).padStart(2, "0")}`;
 }
 
 export async function POST(req: NextRequest) {
@@ -309,7 +335,7 @@ export async function POST(req: NextRequest) {
                     $11,
 
                     $12,
-            $13,
+                    $13,
 
             $14,
             $15,

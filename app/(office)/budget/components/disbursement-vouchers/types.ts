@@ -1,6 +1,7 @@
-// ============================================================
-// OBR TYPES
-// ============================================================
+
+ // ============================================================
+ // OBR TYPES
+ // ============================================================
 
 export type NewOBRData = {
   obr_number: string;
@@ -91,6 +92,7 @@ export type DVItemPayload = {
 // DV DEDUCTION TYPES
 // ============================================================
 
+// Retained for compatibility with existing code
 export type DVDeductionType =
   | "CWT"
   | "WITHHOLDING_VAT"
@@ -101,13 +103,12 @@ export type DVDeductionType =
 // Retained for compatibility with existing code
 export type DVDeductionMode = "COMPUTED" | "MANUAL";
 
-// Retained for compatibility with existing code
+// Application-level computation method
 export type DVDeductionComputationMethod =
   | "PERCENTAGE"
-  | "FIXED"
-  | "MANUAL";
+  | "FIXED";
 
-// Retained for compatibility with existing code
+// Retained computation record
 export type DVDeductionComputation = {
   id: string;
   dv_item_id: string | null;
@@ -118,7 +119,12 @@ export type DVDeductionComputation = {
   remarks?: string;
 };
 
-// Simplified deduction record
+// ============================================================
+// FRONTEND DEDUCTION
+// ============================================================
+
+// Used by DVDeductionModal and DVFormModal state.
+// deduction_type here represents the computation method.
 export type DVDeduction = {
   id: string;
 
@@ -132,16 +138,19 @@ export type DVDeduction = {
   remarks?: string;
 };
 
-// Simplified deduction payload
+// ============================================================
+// API DEDUCTION PAYLOAD
+// ============================================================
+
+// This is the structure sent to the POST DV API.
+// deduction_type = VAT, EWT, RETENTION, etc.
+// computation_mode = PERCENTAGE or FIXED
+// total_deduction_amount = actual peso deduction
 export type DVDeductionPayload = {
-  deduction_name: string;
-  deduction_type: DVDeductionComputationMethod;
-
-  basis_amount: number;
-  rate: number;
-  deduction_amount: number;
-
-  remarks?: string;
+  deduction_type: string;
+  computation_mode: DVDeductionComputationMethod;
+  total_deduction_amount: number;
+  remarks?: string | null;
 };
 
 // ============================================================
@@ -154,9 +163,13 @@ export type DVFormData = {
   payee: string;
   payor: string;
   particulars: string;
+
   items: DVItemPayload[];
+
   grand_total: number;
+
   deductions: DVDeductionPayload[];
+
   total_deductions: number;
   net_amount_due: number;
 };
@@ -166,13 +179,14 @@ export type DVFormData = {
 // ============================================================
 
 export type DVRecord = {
-  id: string | number;
+  id: string;
   dv_no: string;
-  dv_date?: string | Date | null;
+  dv_date: string;
   payee: string;
-  payor?: string | null;
+  payor?: string;
+  particulars?: string;
   grand_total: number | string;
-  status?: string | null;
-
-  [key: string]: unknown;
+  total_deductions: number | string;
+  net_amount: number | string;
+  status: string;
 };

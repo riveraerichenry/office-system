@@ -317,7 +317,7 @@ export default function ReceiptFooter({
                 ===================================================== */
 
                 "--receipt-total-x": "230px",
-                "--receipt-total-y": "500px",
+                "--receipt-total-y": "495px",
 
 
                 /* =====================================================
@@ -325,7 +325,7 @@ export default function ReceiptFooter({
                 ===================================================== */
 
                 "--receipt-words-x": "50px",
-                "--receipt-words-y": "545px",
+                "--receipt-words-y": "530px",
 
 
                 /* =====================================================
@@ -333,7 +333,7 @@ export default function ReceiptFooter({
                 ===================================================== */
 
                 "--receipt-collector-x": "30px",
-                "--receipt-collector-y": "670px",
+                "--receipt-collector-y": "680px",
 
 
                 /* =====================================================
@@ -341,7 +341,7 @@ export default function ReceiptFooter({
                 ===================================================== */
 
                 "--receipt-collector-first-name-x": "50px",
-                "--receipt-collector-first-name-y": "740px",
+                "--receipt-collector-first-name-y": "750px",
 
 
                 /* =====================================================
@@ -349,7 +349,7 @@ export default function ReceiptFooter({
                 ===================================================== */
 
                 "--receipt-transaction-datetime-x": "30px",
-                "--receipt-transaction-datetime-y": "750px",
+                "--receipt-transaction-datetime-y": "760px",
 
 
                 /* =====================================================
@@ -357,7 +357,7 @@ export default function ReceiptFooter({
                 ===================================================== */
 
                 "--receipt-treasurer-x": "200px",
-                "--receipt-treasurer-y": "670px",
+                "--receipt-treasurer-y": "680px",
 
             } as React.CSSProperties}
         >

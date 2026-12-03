@@ -1,4 +1,3 @@
-
 import { NextRequest, NextResponse } from "next/server";
 import { pool } from "@/lib/db";
 import type { PoolClient } from "pg";
@@ -25,6 +24,23 @@ type DVItemInput = {
   new_obr?: NewOBRInput;
 };
 
+type DVDeductionInput = {
+  id?: string;
+  deduction_name?: string;
+  deduction_category?: string;
+  category?: string;
+  description?: string;
+  deduction_type?: string;
+  computation_mode?: string;
+  computation_method?: string;
+  method?: string;
+  deduction_amount?: number | string;
+  rate?: number | string;
+  total_deduction_amount?: number | string;
+  reference_number?: string | null;
+  remarks?: string | null;
+};
+
 type DVRequest = {
   dv_no: string;
   dv_date: string;
@@ -32,6 +48,8 @@ type DVRequest = {
   payor?: string;
   particulars?: string;
   total_deductions?: number | string;
+  net_amount_due?: number | string;
+  deductions?: DVDeductionInput[];
   items: DVItemInput[];
 };
 
@@ -107,6 +125,11 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url);
     const id = searchParams.get("id");
 
+    // --------------------------------------------------------
+    // INDIVIDUAL DV
+    // Includes check assignment information
+    // --------------------------------------------------------
+
     if (id) {
       if (!isValidUUID(id)) {
         return errorResponse(
@@ -114,24 +137,48 @@ export async function GET(request: NextRequest) {
         );
       }
 
+      // Fetch DV header + assigned check details
       const dvResult = await pool.query(
         `
         SELECT
-          id,
-          dv_no,
-          dv_date,
-          payee,
-          payor,
-          particulars,
-          grand_total,
-          total_deductions,
-          net_amount,
-          status,
-          created_by,
-          created_at,
-          updated_at
-        FROM public.disbursement_vouchers
-        WHERE id = $1
+          dv.id,
+          dv.dv_no,
+          dv.dv_date,
+          dv.payee,
+          dv.payor,
+          dv.particulars,
+          dv.grand_total,
+          dv.total_deductions,
+          dv.net_amount,
+
+          CASE
+            WHEN dca.check_number IS NOT NULL
+              THEN 'assigned'
+            ELSE dv.status
+          END AS status,
+
+          dca.check_number,
+          dca.check_date,
+          dca.assigned_at AS check_assigned_at,
+
+          dv.created_by,
+          dv.created_at,
+          dv.updated_at
+
+        FROM public.disbursement_vouchers dv
+
+        LEFT JOIN LATERAL (
+          SELECT
+            check_number,
+            check_date,
+            assigned_at
+          FROM public.disbursement_check_assign
+          WHERE dv_id = dv.id
+          ORDER BY assigned_at DESC
+          LIMIT 1
+        ) dca ON TRUE
+
+        WHERE dv.id = $1
         LIMIT 1
         `,
         [id]
@@ -144,6 +191,7 @@ export async function GET(request: NextRequest) {
         );
       }
 
+      // Fetch OBR items
       const itemsResult = await pool.query(
         `
         SELECT
@@ -162,14 +210,41 @@ export async function GET(request: NextRequest) {
         [id]
       );
 
+      // Fetch individual deductions
+      const deductionsResult = await pool.query(
+        `
+        SELECT
+          id,
+          dv_id,
+          deduction_type,
+          description,
+          computation_mode,
+          total_deduction_amount,
+          reference_number,
+          remarks,
+          created_at,
+          updated_at
+        FROM public.dv_deductions
+        WHERE dv_id = $1
+        ORDER BY created_at ASC, id ASC
+        `,
+        [id]
+      );
+
       return NextResponse.json({
         success: true,
         data: {
           ...dvResult.rows[0],
           items: itemsResult.rows,
+          deductions: deductionsResult.rows,
         },
       });
     }
+
+    // --------------------------------------------------------
+    // DV LIST
+    // Includes check assignment information
+    // --------------------------------------------------------
 
     const result = await pool.query(
       `
@@ -183,13 +258,42 @@ export async function GET(request: NextRequest) {
         dv.grand_total,
         dv.total_deductions,
         dv.net_amount,
-        dv.status,
+
+        CASE
+          WHEN check_assignment.check_number IS NOT NULL
+            THEN 'assigned'
+          ELSE dv.status
+        END AS status,
+
+        check_assignment.check_number,
+        check_assignment.check_date,
+        check_assignment.check_assigned_at,
+
         dv.created_at,
         COUNT(dvi.id)::int AS items_count
+
       FROM public.disbursement_vouchers dv
+
       LEFT JOIN public.disbursement_voucher_items dvi
         ON dvi.dv_id = dv.id
-      GROUP BY dv.id
+
+      LEFT JOIN LATERAL (
+        SELECT
+          dca.check_number,
+          dca.check_date,
+          dca.assigned_at AS check_assigned_at
+        FROM public.disbursement_check_assign dca
+        WHERE dca.dv_id = dv.id
+        ORDER BY dca.assigned_at DESC
+        LIMIT 1
+      ) check_assignment ON TRUE
+
+      GROUP BY
+        dv.id,
+        check_assignment.check_number,
+        check_assignment.check_date,
+        check_assignment.check_assigned_at
+
       ORDER BY dv.dv_date DESC, dv.created_at DESC
       `
     );
@@ -198,7 +302,6 @@ export async function GET(request: NextRequest) {
       success: true,
       data: result.rows,
     });
-
   } catch (error) {
     console.error("GET disbursement vouchers:", error);
 
@@ -460,7 +563,7 @@ export async function POST(request: NextRequest) {
     // 6. PREPARE ITEMS USING DATABASE AMOUNTS
     // --------------------------------------------------------
 
-    const items = body.items.map((item, index) => {
+    const items = body.items.map((item) => {
       const originalId = String(item.obr_id)
         .trim()
         .toLowerCase();
@@ -512,25 +615,112 @@ export async function POST(request: NextRequest) {
     }
 
     // --------------------------------------------------------
-    // 7. COMPUTE DV DEDUCTIONS AND NET AMOUNT
+    // 7. NORMALIZE AND COMPUTE DEDUCTIONS
+    // PERCENTAGE is calculated against the ORIGINAL grandTotal.
+    // FIXED uses the entered amount directly.
     // --------------------------------------------------------
 
-    const totalDeductions = Number(body.total_deductions ?? 0);
+    const rawDeductions = Array.isArray(body.deductions)
+      ? body.deductions
+      : [];
 
-    if (!Number.isFinite(totalDeductions) || totalDeductions < 0) {
-      throw new Error("Total deductions must be a valid non-negative amount.");
-    }
+    const deductions = rawDeductions.map((deduction) => {
+      const deductionCategory = String(
+        deduction.deduction_name ??
+          deduction.deduction_category ??
+          deduction.category ??
+          deduction.deduction_type ??
+          ""
+      ).trim();
 
-    const normalizedDeductions = Number(totalDeductions.toFixed(2));
+      const computationMode = String(
+        deduction.computation_mode ??
+          deduction.computation_method ??
+          deduction.method ??
+          ""
+      ).trim().toUpperCase();
+
+      // For PERCENTAGE, use the explicit rate field.
+      // For FIXED, use the entered monetary amount.
+      const inputValue =
+        computationMode === "PERCENTAGE"
+          ? Number(deduction.rate ?? 0)
+          : Number(
+              deduction.deduction_amount ??
+                deduction.total_deduction_amount ??
+                0
+            );
+
+      if (!deductionCategory) {
+        throw new Error(
+          "Every deduction must have a deduction category."
+        );
+      }
+
+      if (!["PERCENTAGE", "FIXED"].includes(computationMode)) {
+        throw new Error(
+          `Invalid computation mode for deduction ${deductionCategory}.`
+        );
+      }
+
+      if (!Number.isFinite(inputValue) || inputValue < 0) {
+        throw new Error(
+          `Invalid deduction value for ${deductionCategory}.`
+        );
+      }
+
+      if (computationMode === "PERCENTAGE" && inputValue > 100) {
+        throw new Error(
+          `The percentage rate for ${deductionCategory} cannot exceed 100%.`
+        );
+      }
+
+      const computedAmount =
+        computationMode === "PERCENTAGE"
+          ? Number(((grandTotal * inputValue) / 100).toFixed(2))
+          : Number(inputValue.toFixed(2));
+
+      return {
+        deduction_type: deductionCategory,
+        description: String(
+          deduction.description ?? ""
+        ).trim() || null,
+        computation_mode: computationMode,
+        // Store the computed monetary amount, not the percentage rate.
+        total_deduction_amount: computedAmount,
+        reference_number: String(
+          deduction.reference_number ?? ""
+        ).trim() || null,
+        remarks: String(
+          deduction.remarks ?? ""
+        ).trim() || null,
+      };
+    });
+
+    const computedTotalDeductions = Number(
+      deductions
+        .reduce(
+          (sum, deduction) =>
+            sum + deduction.total_deduction_amount,
+          0
+        )
+        .toFixed(2)
+    );
+
+    const normalizedDeductions = computedTotalDeductions;
 
     if (normalizedDeductions > grandTotal) {
-      throw new Error("Total deductions cannot exceed the gross amount.");
+      throw new Error(
+        "Total deductions cannot exceed the gross amount."
+      );
     }
 
-    const netAmount = Number((grandTotal - normalizedDeductions).toFixed(2));
+    const netAmount = Number(
+      (grandTotal - normalizedDeductions).toFixed(2)
+    );
 
     // --------------------------------------------------------
-    // 7. INSERT DV HEADER
+    // 8. INSERT DV HEADER
     // --------------------------------------------------------
 
     const dvResult = await client.query(
@@ -546,7 +736,7 @@ export async function POST(request: NextRequest) {
         net_amount,
         status
       )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'recorded')
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending')
       RETURNING *
       `,
       [
@@ -564,7 +754,7 @@ export async function POST(request: NextRequest) {
     const dv = dvResult.rows[0];
 
     // --------------------------------------------------------
-    // 8. INSERT DV ITEMS
+    // 9. INSERT DV ITEMS
     // --------------------------------------------------------
 
     for (const item of items) {
@@ -592,7 +782,44 @@ export async function POST(request: NextRequest) {
     }
 
     // --------------------------------------------------------
-    // 9. COMMIT
+    // 10. INSERT INDIVIDUAL DV DEDUCTIONS
+    // --------------------------------------------------------
+
+    const savedDeductions = [];
+
+    for (const deduction of deductions) {
+      const deductionResult = await client.query(
+        `
+        INSERT INTO public.dv_deductions (
+          dv_id,
+          deduction_type,
+          description,
+          computation_mode,
+          total_deduction_amount,
+          reference_number,
+          remarks
+        )
+        VALUES ($1, $2, $3, $4, $5, $6, $7)
+        RETURNING *
+        `,
+        [
+          dv.id,
+          deduction.deduction_type,
+          deduction.description,
+          deduction.computation_mode,
+          deduction.total_deduction_amount,
+          deduction.reference_number,
+          deduction.remarks,
+        ]
+      );
+
+      savedDeductions.push(
+        deductionResult.rows[0]
+      );
+    }
+
+    // --------------------------------------------------------
+    // 11. COMMIT
     // --------------------------------------------------------
 
     await client.query("COMMIT");
@@ -605,6 +832,7 @@ export async function POST(request: NextRequest) {
         data: {
           ...dv,
           items,
+          deductions: savedDeductions,
           grand_total: grandTotal,
           total_deductions: normalizedDeductions,
           net_amount: netAmount,
@@ -612,7 +840,6 @@ export async function POST(request: NextRequest) {
       },
       { status: 201 }
     );
-
   } catch (error: unknown) {
     if (client && transactionStarted) {
       await client.query("ROLLBACK").catch(() => {});
@@ -672,7 +899,6 @@ export async function POST(request: NextRequest) {
     }
 
     return errorResponse(message, 400);
-
   } finally {
     client?.release();
   }

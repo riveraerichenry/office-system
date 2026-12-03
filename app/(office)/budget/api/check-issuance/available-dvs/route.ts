@@ -31,23 +31,25 @@ export async function GET() {
               )
               ORDER BY pro.obr_date DESC NULLS LAST
             )
-            FROM disbursement_voucher_items dvi
-            LEFT JOIN purchase_request_obrs pro
+            FROM public.disbursement_voucher_items dvi
+            LEFT JOIN public.purchase_request_obrs pro
               ON pro.id = dvi.obr_id
             WHERE dvi.dv_id = dv.id
           ),
           '[]'::json
         ) AS obrs
 
-      FROM disbursement_vouchers dv
+      FROM public.disbursement_vouchers dv
 
       WHERE NOT EXISTS (
         SELECT 1
-        FROM budget_check_issuance bci
-        WHERE bci.dv_id = dv.id
+        FROM public.disbursement_check_assign dca
+        WHERE dca.dv_id = dv.id
       )
 
-      AND LOWER(COALESCE(dv.status, '')) <> 'cancelled'
+      AND LOWER(TRIM(COALESCE(dv.status, ''))) <> 'assigned'
+
+      AND LOWER(TRIM(COALESCE(dv.status, ''))) <> 'cancelled'
 
       ORDER BY dv.dv_date DESC, dv.created_at DESC
     `);

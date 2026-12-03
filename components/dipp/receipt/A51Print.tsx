@@ -1,3 +1,4 @@
+
 "use client";
 
 import ReceiptHeader from "./ReceiptHeader";
@@ -13,26 +14,16 @@ export default function A51Print({
     transaction,
     items,
 }: Props) {
-
     return (
-
         <div className="a51-simple-print">
+            <ReceiptHeader transaction={transaction} />
 
-            <ReceiptHeader
-                transaction={transaction}
-            />
-
-            <ReceiptItems
-                items={items}
-            />
+            <ReceiptItems items={items} />
 
             <ReceiptFooter
                 transaction={transaction}
                 items={items}
             />
-
         </div>
-
     );
-
 }

@@ -12,6 +12,11 @@ import {
 import { useMemo, useState, useEffect } from "react";
 import type { DVRecord } from "./types";
 
+type DVTableRow = DVRecord & {
+  check_number?: string | null;
+  check_assigned_at?: string | null;
+};
+
 type Props = {
   rows: DVRecord[];
   loading?: boolean;
@@ -26,6 +31,20 @@ const peso = (v: number | string) =>
     currency: "PHP",
     minimumFractionDigits: 2,
   }).format(Number(v || 0));
+
+const formatAssignmentDate = (value?: string | null) => {
+  if (!value) return null;
+
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) return null;
+
+  return date.toLocaleDateString("en-PH", {
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+  });
+};
 
 export default function DVTable({
   rows,
@@ -80,13 +99,13 @@ export default function DVTable({
 
   return (
     <div className="space-y-4">
-
       {/* HEADER */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold text-slate-800">
             Disbursement Vouchers
           </h2>
+
           <p className="mt-1 text-xs text-slate-500">
             Manage and review recorded disbursement vouchers.
           </p>
@@ -166,60 +185,113 @@ export default function DVTable({
                 </td>
               </tr>
             ) : paginatedRows.length > 0 ? (
-              paginatedRows.map((r) => (
-                <tr
-                  key={r.id}
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => onView?.(r)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      onView?.(r);
-                    }
-                  }}
-                  className="cursor-pointer transition-colors hover:bg-[#EDF3F7] focus:bg-[#EDF3F7] focus:outline-none"
-                  title="Click to view voucher details"
-                >
-                  <td className="px-3 py-2.5 text-xs font-semibold text-slate-700">
-                    {r.dv_no}
-                  </td>
+              paginatedRows.map((r) => {
+                const row = r as DVTableRow;
 
-                  <td className="px-3 py-2.5 text-xs text-slate-500">
-                    {r.dv_date
-                      ? String(r.dv_date).slice(0, 10)
-                      : "—"}
-                  </td>
+                const isAssigned =
+                  String(row.status || "").toLowerCase() ===
+                  "assigned";
 
-                  <td className="px-3 py-2.5 text-xs text-slate-600">
-                    {r.payee}
-                  </td>
+                const isPending =
+                  String(row.status || "").toLowerCase() ===
+                  "pending";
 
-                  <td className="px-3 py-2.5 text-right text-xs font-semibold tabular-nums">
-                    {peso(r.grand_total)}
-                  </td>
+                const assignmentDate = isAssigned
+                  ? formatAssignmentDate(
+                      row.check_assigned_at
+                    )
+                  : null;
 
-                  <td className="px-3 py-2.5">
-                    <span className="rounded bg-slate-100 px-2 py-1 text-[10px] font-semibold text-slate-600">
-                      {r.status || "DRAFT"}
-                    </span>
-                  </td>
-
-                  <td className="px-3 py-2.5 text-center">
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
+                return (
+                  <tr
+                    key={r.id}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => onView?.(r)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
                         onView?.(r);
-                      }}
-                      className="rounded p-1.5 text-slate-500 hover:bg-white hover:text-[#557992]"
-                      title="View voucher"
-                    >
-                      <Eye size={15} />
-                    </button>
-                  </td>
-                </tr>
-              ))
+                      }
+                    }}
+                    className="cursor-pointer transition-colors hover:bg-[#EDF3F7] focus:bg-[#EDF3F7] focus:outline-none"
+                    title="Click to view voucher details"
+                  >
+                    {/* DV NUMBER */}
+                    <td className="px-3 py-2.5 text-xs font-semibold text-slate-700">
+                      {r.dv_no}
+                    </td>
+
+                    {/* DV DATE */}
+                    <td className="px-3 py-2.5 text-xs text-slate-500">
+                      {r.dv_date
+                        ? String(r.dv_date).slice(0, 10)
+                        : "—"}
+                    </td>
+
+                    {/* PAYEE */}
+                    <td className="px-3 py-2.5 text-xs text-slate-600">
+                      {r.payee}
+                    </td>
+
+                    {/* TOTAL AMOUNT - NET AMOUNT */}
+                    <td className="px-3 py-2.5 text-right text-xs font-semibold tabular-nums">
+                      {peso(r.net_amount)}
+                    </td>
+
+                    {/* STATUS + CHECK DETAILS */}
+                    <td className="px-3 py-2.5">
+                      {isAssigned ? (
+                        <div className="flex flex-col items-start gap-1.5">
+                          {/* STATUS BADGE */}
+                          <span className="inline-flex items-center gap-1.5 rounded-full bg-green-100 px-2.5 py-1 text-[10px] font-semibold text-green-700">
+                            <span className="h-1.5 w-1.5 rounded-full bg-green-500" />
+                            Check Assigned
+                          </span>
+
+                          {/* CHECK NUMBER */}
+                          {row.check_number && (
+                            <span className="text-[11px] font-semibold text-slate-700">
+                              Check No. {row.check_number}
+                            </span>
+                          )}
+
+                          {/* ASSIGNMENT DATE */}
+                          {assignmentDate && (
+                            <span className="text-[10px] text-slate-500">
+                              Assigned {assignmentDate}
+                            </span>
+                          )}
+                        </div>
+                      ) : isPending ? (
+                        <span className="inline-flex items-center gap-1.5 rounded-full bg-orange-100 px-2.5 py-1 text-[10px] font-semibold text-orange-700">
+                          <span className="h-1.5 w-1.5 rounded-full bg-orange-500" />
+                          Pending
+                        </span>
+                      ) : (
+                        <span className="rounded bg-slate-100 px-2 py-1 text-[10px] font-semibold text-slate-600">
+                          {r.status || "DRAFT"}
+                        </span>
+                      )}
+                    </td>
+
+                    {/* ACTION */}
+                    <td className="px-3 py-2.5 text-center">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onView?.(r);
+                        }}
+                        className="rounded p-1.5 text-slate-500 hover:bg-white hover:text-[#557992]"
+                        title="View voucher"
+                      >
+                        <Eye size={15} />
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })
             ) : (
               <tr>
                 <td
@@ -242,19 +314,20 @@ export default function DVTable({
           Showing{" "}
           <span className="font-semibold text-slate-700">
             {startRecord}
-          </span>
-          {" "}to{" "}
+          </span>{" "}
+          to{" "}
           <span className="font-semibold text-slate-700">
             {endRecord}
-          </span>
-          {" "}of{" "}
+          </span>{" "}
+          of{" "}
           <span className="font-semibold text-slate-700">
             {totalRecords}
-          </span>
-          {" "}voucher(s)
+          </span>{" "}
+          voucher(s)
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
+          {/* PAGE SIZE */}
           <div className="flex items-center gap-2">
             <span className="text-[11px] text-slate-500">
               Rows per page
@@ -273,22 +346,26 @@ export default function DVTable({
             </select>
           </div>
 
+          {/* PAGE INDICATOR */}
           <span className="text-[11px] text-slate-500">
             Page{" "}
             <span className="font-semibold text-slate-700">
               {page}
-            </span>
-            {" "}of{" "}
+            </span>{" "}
+            of{" "}
             <span className="font-semibold text-slate-700">
               {totalPages}
             </span>
           </span>
 
+          {/* PAGINATION BUTTONS */}
           <div className="flex items-center gap-1">
             <button
               type="button"
               onClick={() =>
-                setPage((current) => Math.max(1, current - 1))
+                setPage((current) =>
+                  Math.max(1, current - 1)
+                )
               }
               disabled={page <= 1 || loading}
               className="rounded-md border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
