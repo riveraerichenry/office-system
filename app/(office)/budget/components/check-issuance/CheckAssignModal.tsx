@@ -28,6 +28,8 @@ type DVDetail = DVRecord & {
   created_at?: string;
   updated_at?: string;
   status?: string;
+  net_amount?: number | string;
+  total_deductions?: number | string;
   obrs?: OBRDetail[];
 };
 
@@ -182,6 +184,12 @@ export default function CheckAssignModal({
   );
 
   const dvAmount = Number(dv.grand_total || 0);
+  const netAmount =
+    dv.net_amount !== undefined && dv.net_amount !== null
+      ? Number(dv.net_amount)
+      : Number.NaN;
+  const hasValidNetAmount =
+    Number.isFinite(netAmount) && netAmount >= 0;
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -200,6 +208,15 @@ export default function CheckAssignModal({
         icon: "warning",
         title: "Select registered check",
         text: "Please select an available registered check booklet.",
+      });
+      return;
+    }
+
+    if (!hasValidNetAmount) {
+      Swal.fire({
+        icon: "error",
+        title: "Net DV amount unavailable",
+        text: "The selected DV does not include its net amount. Please refresh the available DV list and try again.",
       });
       return;
     }
@@ -230,7 +247,6 @@ export default function CheckAssignModal({
             booklet_registration_id: selectedBookletId,
             check_number: checkNumber,
             check_date: checkDate,
-            amount: dvAmount,
             remarks,
           }),
         }
@@ -341,7 +357,7 @@ export default function CheckAssignModal({
 
                 <div>
                   <label className="text-xs text-slate-500">
-                    DV Amount
+                    DV Grand Total
                   </label>
                   <p className="mt-0.5 font-semibold text-[#557992]">
                     {formatCurrency(dv.grand_total)}
@@ -437,12 +453,23 @@ export default function CheckAssignModal({
                   </p>
                 </div>
 
-                <div className="sm:text-right">
+                <div>
                   <p className="text-[11px] text-slate-500">
                     DV Grand Total
                   </p>
                   <p className="text-sm font-bold text-slate-800">
                     {formatCurrency(dvAmount)}
+                  </p>
+                </div>
+
+                <div className="sm:text-right">
+                  <p className="text-[11px] font-semibold text-emerald-700">
+                    Check Amount (Net)
+                  </p>
+                  <p className="text-base font-bold text-emerald-700">
+                    {hasValidNetAmount
+                      ? formatCurrency(netAmount)
+                      : "Net amount unavailable"}
                   </p>
                 </div>
               </div>
@@ -593,7 +620,8 @@ export default function CheckAssignModal({
                 loadingChecks ||
                 !bankAccountId ||
                 !selectedBookletId ||
-                !checkNumber
+                !checkNumber ||
+                !hasValidNetAmount
               }
               className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#6689A5] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#557992] disabled:cursor-not-allowed disabled:opacity-50"
             >

@@ -1,53 +1,75 @@
 
-import { NextResponse } from "next/server";
-import { pool } from "@/lib/db";
+import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import jwt from "jsonwebtoken";
+import { pool } from "@/lib/db";
+import type { PoolClient } from "pg";
 
-export async function POST(request: Request) {
-  const client = await pool.connect();
+export const dynamic = "force-dynamic";
+
+type TokenPayload = {
+  id?: string;
+  userId?: string;
+};
+
+function isValidDate(value: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+
+  if (!match) return false;
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+
+  const date = new Date(Date.UTC(year, month - 1, day));
+
+  return (
+    date.getUTCFullYear() === year &&
+    date.getUTCMonth() === month - 1 &&
+    date.getUTCDate() === day
+  );
+}
+
+function isUuid(value: string): boolean {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+    value
+  );
+}
+
+export async function POST(request: NextRequest) {
+  let client: PoolClient | null = null;
   let transactionStarted = false;
 
   try {
-    // =====================================================
+    // =========================================
     // AUTHENTICATION
-    // =====================================================
+    // =========================================
+
     const cookieStore = await cookies();
     const token = cookieStore.get("token")?.value;
 
     if (!token) {
       return NextResponse.json(
-        { message: "Unauthorized. Please log in." },
+        { message: "Unauthorized. Please log in again." },
         { status: 401 }
       );
     }
 
-    const jwtSecret = process.env.JWT_SECRET;
+    const secret = process.env.JWT_SECRET;
 
-    if (!jwtSecret) {
-      throw new Error("JWT_SECRET is not configured.");
+    if (!secret) {
+      console.error("JWT_SECRET is not configured.");
+
+      return NextResponse.json(
+        { message: "Server authentication configuration is missing." },
+        { status: 500 }
+      );
     }
 
-    let userId: string;
+    let decoded: TokenPayload;
 
     try {
-      const decoded = jwt.verify(token, jwtSecret) as {
-        id?: string;
-        userId?: string;
-      };
-
-      userId = decoded.id ?? decoded.userId ?? "";
-
-      // Validate UUID
-      const uuidRegex =
-        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-      if (!uuidRegex.test(userId)) {
-        return NextResponse.json(
-          { message: "Invalid user session." },
-          { status: 401 }
-        );
-      }
+      decoded = jwt.verify(token, secret) as TokenPayload;
     } catch {
       return NextResponse.json(
         { message: "Invalid or expired session." },
@@ -55,198 +77,327 @@ export async function POST(request: Request) {
       );
     }
 
-    // =====================================================
-    // REQUEST BODY
-    // =====================================================
+    const userId = decoded.id ?? decoded.userId;
+
+    if (!userId || !isUuid(userId)) {
+      return NextResponse.json(
+        { message: "Invalid user information in session." },
+        { status: 401 }
+      );
+    }
+
+    // =========================================
+    // REQUEST VALIDATION
+    // =========================================
+
     const body = await request.json();
 
-    const { check_assign_ids, advice_date, remarks } = body;
+    const checkAssignIds: unknown = body.check_assign_ids;
+    const adviceDate: unknown = body.advice_date;
+    const remarks: unknown = body.remarks;
 
     if (
-      !Array.isArray(check_assign_ids) ||
-      check_assign_ids.length === 0
+      !Array.isArray(checkAssignIds) ||
+      checkAssignIds.length === 0
     ) {
       return NextResponse.json(
-        { message: "Please select at least one check." },
+        { message: "Please select at least one assigned check." },
         { status: 400 }
       );
     }
 
-    if (!advice_date) {
+    const ids = [...new Set(checkAssignIds)];
+
+    if (
+      ids.some(
+        (id) => typeof id !== "string" || !isUuid(id)
+      )
+    ) {
       return NextResponse.json(
-        { message: "Advice date is required." },
+        {
+          message:
+            "One or more selected check assignment IDs are invalid.",
+        },
         { status: 400 }
       );
     }
 
-    const checkAssignIds = [
-      ...new Set(check_assign_ids),
-    ];
+    if (
+      typeof adviceDate !== "string" ||
+      !isValidDate(adviceDate)
+    ) {
+      console.error("Invalid advice date received:", adviceDate);
 
-    // =====================================================
-    // BEGIN TRANSACTION
-    // =====================================================
+      return NextResponse.json(
+        {
+          message:
+            "Invalid advice date. Expected a valid date in YYYY-MM-DD format.",
+          received_date: adviceDate ?? null,
+        },
+        { status: 400 }
+      );
+    }
+
+    const cleanRemarks =
+      typeof remarks === "string" && remarks.trim()
+        ? remarks.trim()
+        : null;
+
+    // =========================================
+    // DATABASE CONNECTION
+    // =========================================
+
+    client = await pool.connect();
+
     await client.query("BEGIN");
     transactionStarted = true;
 
-    // =====================================================
-    // LOCK SELECTED CHECK ASSIGNMENTS AND VOUCHERS
-    // =====================================================
-    const checkResult = await client.query(
+    // =========================================
+    // GET AND LOCK ASSIGNED CHECKS
+    // =========================================
+
+    const selectedResult = await client.query(
       `
-      SELECT
-        dca.id AS check_assign_id,
-        dca.dv_id,
-        dca.check_number,
-        dca.amount,
-        dv.dv_no,
-        dv.status
-      FROM public.disbursement_check_assign dca
-      INNER JOIN public.disbursement_vouchers dv
-        ON dv.id = dca.dv_id
-      WHERE dca.id = ANY($1::uuid[])
-      ORDER BY dca.id
-      FOR UPDATE OF dca, dv
+        SELECT
+          dca.id AS check_assign_id,
+          dca.dv_id,
+          dca.check_number,
+          dca.amount,
+          dv.dv_no,
+          dv.status
+        FROM public.disbursement_check_assign dca
+        INNER JOIN public.disbursement_vouchers dv
+          ON dv.id = dca.dv_id
+        WHERE dca.id = ANY($1::uuid[])
+        ORDER BY dca.id
+        FOR UPDATE OF dca, dv
       `,
-      [checkAssignIds]
+      [ids]
     );
 
-    if (checkResult.rows.length !== checkAssignIds.length) {
+    if (selectedResult.rowCount !== ids.length) {
       await client.query("ROLLBACK");
       transactionStarted = false;
 
       return NextResponse.json(
         {
           message:
-            "Some selected check assignments no longer exist.",
+            "Some selected check assignments could not be found. Refresh the page and try again.",
         },
         { status: 404 }
       );
     }
 
-    // =====================================================
-    // CHECK IF ALREADY ADVISED
-    // =====================================================
-    const alreadyAdvisedResult = await client.query(
-      `
-      SELECT check_assign_id
-      FROM public.disbursement_check_advice
-      WHERE check_assign_id = ANY($1::uuid[])
-      `,
-      [checkAssignIds]
+    // =========================================
+    // VALIDATE VOUCHER STATUS
+    // =========================================
+
+    const invalidVouchers = selectedResult.rows.filter(
+      (row) => row.status !== "assigned"
     );
 
-    if (alreadyAdvisedResult.rows.length > 0) {
+    if (invalidVouchers.length > 0) {
       await client.query("ROLLBACK");
       transactionStarted = false;
 
       return NextResponse.json(
         {
           message:
-            "One or more selected checks have already been advised.",
+            "Only assigned disbursement vouchers can be included in check advice.",
+          invalid_vouchers: invalidVouchers.map((row) => ({
+            dv_no: row.dv_no,
+            status: row.status,
+          })),
         },
         { status: 409 }
       );
     }
 
-    // =====================================================
-    // GENERATE ADVICE NUMBER
-    // Format: CA-YYYY-0001
-    // =====================================================
-    const year = new Date(advice_date).getFullYear();
+    // =========================================
+    // CHECK EXISTING ADVICE
+    // =========================================
 
-    await client.query(
-      `SELECT pg_advisory_xact_lock($1, $2)`,
-      [20261201, year]
+    const existingAdvice = await client.query(
+      `
+        SELECT check_assign_id
+        FROM public.disbursement_check_advice
+        WHERE check_assign_id = ANY($1::uuid[])
+      `,
+      [ids]
     );
 
-    const sequenceResult = await client.query(
+    if (
+      existingAdvice.rowCount &&
+      existingAdvice.rowCount > 0
+    ) {
+      await client.query("ROLLBACK");
+      transactionStarted = false;
+
+      return NextResponse.json(
+        {
+          message:
+            "One or more selected checks already have a check advice.",
+        },
+        { status: 409 }
+      );
+    }
+
+    // =========================================
+    // GENERATE ADVICE NUMBER
+    // =========================================
+
+    const adviceYear = Number(adviceDate.slice(0, 4));
+
+    // Prevent simultaneous requests from generating
+    // the same advice number for the same year.
+    await client.query(
+      `SELECT pg_advisory_xact_lock($1, $2)`,
+      [20261201, adviceYear]
+    );
+
+    const numberResult = await client.query(
       `
-      SELECT COALESCE(
-        MAX(
-          CAST(
-            SUBSTRING(advice_number FROM 9)
-            AS INTEGER
-          )
-        ),
-        0
-      ) AS last_number
-      FROM public.disbursement_check_advice
-      WHERE advice_number LIKE $1
+        SELECT COALESCE(
+          MAX(
+            CAST(
+              SUBSTRING(advice_number FROM 9) AS INTEGER
+            )
+          ),
+          0
+        ) AS last_number
+        FROM public.disbursement_check_advice
+        WHERE advice_number LIKE $1
       `,
-      [`CA-${year}-%`]
+      [`CA-${adviceYear}-%`]
     );
 
     const nextNumber =
-      Number(sequenceResult.rows[0].last_number) + 1;
+      Number(numberResult.rows[0]?.last_number || 0) + 1;
 
-    const adviceNumber = `CA-${year}-${String(
+    const adviceNumber = `CA-${adviceYear}-${String(
       nextNumber
     ).padStart(4, "0")}`;
 
-    // =====================================================
+    // =========================================
     // INSERT CHECK ADVICE RECORDS
-    // created_by = LOGGED-IN USER UUID
-    // =====================================================
-    const insertAdviceQuery = `
-      INSERT INTO public.disbursement_check_advice (
-        check_assign_id,
-        advice_number,
-        advice_date,
-        remarks,
-        created_by
-      )
-      VALUES ($1, $2, $3, $4, $5)
-    `;
+    // =========================================
 
-    for (const id of checkAssignIds) {
-      await client.query(insertAdviceQuery, [
-        id,
-        adviceNumber,
-        advice_date,
-        remarks || null,
-        userId,
-      ]);
+    const insertedRecords = [];
+
+    for (const row of selectedResult.rows) {
+      const insertResult = await client.query(
+        `
+          INSERT INTO public.disbursement_check_advice (
+            check_assign_id,
+            advice_number,
+            advice_date,
+            remarks,
+            created_by
+          )
+          VALUES ($1, $2, $3::date, $4, $5)
+          RETURNING
+            id,
+            check_assign_id,
+            advice_number,
+            advice_date
+        `,
+        [
+          row.check_assign_id,
+          adviceNumber,
+          adviceDate,
+          cleanRemarks,
+          userId,
+        ]
+      );
+
+      insertedRecords.push(insertResult.rows[0]);
     }
 
-    // =====================================================
+    // =========================================
     // UPDATE DISBURSEMENT VOUCHER STATUS
-    // =====================================================
+    // =========================================
+
     const dvIds = [
       ...new Set(
-        checkResult.rows.map((row) => row.dv_id)
+        selectedResult.rows.map((row) => row.dv_id)
       ),
     ];
 
-    await client.query(
+    const updateResult = await client.query(
       `
-      UPDATE public.disbursement_vouchers
-      SET
-        status = 'adviced',
-        updated_at = CURRENT_TIMESTAMP
-      WHERE id = ANY($1::uuid[])
+        UPDATE public.disbursement_vouchers
+        SET
+          status = 'adviced',
+          updated_at = CURRENT_TIMESTAMP
+        WHERE id = ANY($1::uuid[])
+          AND status = 'assigned'
+        RETURNING id, dv_no, status
       `,
       [dvIds]
     );
 
-    // =====================================================
+    if (updateResult.rowCount !== dvIds.length) {
+      throw new Error(
+        "Not all disbursement vouchers could be updated. The transaction was cancelled."
+      );
+    }
+
+    // =========================================
+    // VERIFY INSERTED ADVICE RECORDS
+    // =========================================
+
+    const verifyResult = await client.query(
+      `
+        SELECT COUNT(*)::integer AS total
+        FROM public.disbursement_check_advice
+        WHERE check_assign_id = ANY($1::uuid[])
+          AND advice_number = $2
+      `,
+      [ids, adviceNumber]
+    );
+
+    const insertedCount = Number(
+      verifyResult.rows[0]?.total || 0
+    );
+
+    if (insertedCount !== ids.length) {
+      throw new Error(
+        "Check advice verification failed. The transaction was cancelled."
+      );
+    }
+
+    // =========================================
     // COMMIT
-    // =====================================================
+    // =========================================
+
     await client.query("COMMIT");
     transactionStarted = false;
 
+    console.log("Check advice successfully created:", {
+      adviceNumber,
+      adviceDate,
+      checksAdvised: insertedCount,
+      vouchersUpdated: updateResult.rowCount,
+    });
+
     return NextResponse.json(
       {
-        message: "Check advice successfully prepared.",
+        success: true,
+        message: `Check advice ${adviceNumber} successfully prepared.`,
         advice_number: adviceNumber,
-        advice_date,
-        checks_advised: checkAssignIds.length,
-        vouchers_updated: dvIds.length,
+        advice_date: adviceDate,
+        checks_advised: insertedCount,
+        vouchers_updated: updateResult.rowCount,
+        records: insertedRecords,
       },
       { status: 201 }
     );
   } catch (error) {
-    if (transactionStarted) {
+    // =========================================
+    // ROLLBACK
+    // =========================================
+
+    if (client && transactionStarted) {
       try {
         await client.query("ROLLBACK");
       } catch (rollbackError) {
@@ -257,21 +408,25 @@ export async function POST(request: Request) {
       }
     }
 
-    console.error(
-      "Prepare check advice API error:",
-      error
-    );
+    console.error("POST check advice error:", error);
 
     return NextResponse.json(
       {
+        success: false,
         message:
           error instanceof Error
             ? error.message
-            : "Failed to prepare check advice.",
+            : "An unexpected error occurred while preparing check advice.",
       },
       { status: 500 }
     );
   } finally {
-    client.release();
+    // =========================================
+    // RELEASE DATABASE CONNECTION
+    // =========================================
+
+    if (client) {
+      client.release();
+    }
   }
 }

@@ -1,3 +1,4 @@
+
 import { Pool } from "pg";
 
 declare global {
@@ -5,50 +6,39 @@ declare global {
   var pgPool: Pool | undefined;
 }
 
-/* ============================================================
-   DATABASE CONFIG
-============================================================ */
-
 const connectionString = process.env.DATABASE_URL;
 
 if (!connectionString) {
   throw new Error("DATABASE_URL is not defined");
 }
 
-/* ============================================================
-   SINGLETON POSTGRES POOL
-============================================================ */
-
-export const pool =
+const pool =
   global.pgPool ??
   new Pool({
     connectionString,
 
-    // Maximum number of simultaneous DB connections
-    max: 10,
+    // Maximum connections per application process
+    max: 5,
 
-    // Close idle connections after 30 seconds
+    // Close idle connections
     idleTimeoutMillis: 30000,
 
-    // Don't wait forever when DB has no available connection
-    connectionTimeoutMillis: 5000,
+    // Maximum connection acquisition wait
+    connectionTimeoutMillis: 10000,
 
-    // Optional but useful for Neon / hosted PostgreSQL
+    // TCP keepalive
     keepAlive: true,
+
+    allowExitOnIdle: false,
   });
 
-/* ============================================================
-   SAVE POOL GLOBALLY
-   Prevents multiple pools during Next.js reloads / HMR.
-============================================================ */
-
-global.pgPool = pool;
-
-/* ============================================================
-   ERROR HANDLER
-   Prevents unhandled pool-level errors.
-============================================================ */
+if (process.env.NODE_ENV !== "production") {
+  global.pgPool = pool;
+}
 
 pool.on("error", (err) => {
   console.error("Unexpected PostgreSQL pool error:", err);
 });
+
+export { pool };
+export default pool;

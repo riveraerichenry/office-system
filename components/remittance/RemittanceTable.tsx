@@ -38,30 +38,6 @@ type FundSource = {
   acronym: string | null;
 };
 
-// RPT BASIC may be consolidated with the General Fund.
-// RPT SEF must remain in its own consolidation group.
-const GENERAL_FUND_ID = "c3fccaef-ba38-4fb0-8179-d3249ec712f6";
-const RPT_BASIC_FUND_ID = "a30624dd-f490-424a-984d-fe5f5e93277a";
-const RPT_SEF_FUND_ID = "2a29a5c5-01d8-4202-8cf9-8a6659865f01";
-
-function getConsolidationGroup(fundSourceId: string): string {
-  const id = String(fundSourceId || "").toLowerCase();
-
-  if (
-    id === GENERAL_FUND_ID.toLowerCase() ||
-    id === RPT_BASIC_FUND_ID.toLowerCase()
-  ) {
-    return "GENERAL_AND_RPT_BASIC";
-  }
-
-  if (id === RPT_SEF_FUND_ID.toLowerCase()) {
-    return "RPT_SEF";
-  }
-
-  // All other fund sources retain the existing same-fund-only rule.
-  return `FUND:${id}`;
-}
-
 function formatAmount(amount: number) {
   return `₱${Number(amount || 0).toLocaleString("en-PH", {
     minimumFractionDigits: 2,
@@ -242,44 +218,12 @@ export default function RemittanceTable() {
 
   /* ============================================================
      SELECT / DESELECT ONE
+
+     No fund source restrictions.
+     Any remittance can be selected.
   ============================================================ */
 
   function handleSelectOne(id: string, checked: boolean) {
-    const selectedRow = filteredData.find(
-      (item) => item.id === id
-    );
-
-    if (!selectedRow) return;
-
-    if (checked) {
-      const currentlySelectedRows = data.filter((item) =>
-        selectedIds.includes(item.id)
-      );
-
-      const selectedGroups = new Set(
-        currentlySelectedRows.map((item) =>
-          getConsolidationGroup(item.fund_source_id)
-        )
-      );
-
-      const clickedGroup = getConsolidationGroup(
-        selectedRow.fund_source_id
-      );
-
-      if (
-        selectedGroups.size > 0 &&
-        !selectedGroups.has(clickedGroup)
-      ) {
-        void Swal.fire({
-          title: "Different Consolidation Group",
-          text: "RPT SEF must be consolidated separately. General Fund and RPT Basic may be consolidated together. Other fund sources must be consolidated separately.",
-          icon: "warning",
-          confirmButtonColor: "#2563eb",
-        });
-        return;
-      }
-    }
-
     setSelectedIds((previous) => {
       if (!checked) {
         return previous.filter(
@@ -295,70 +239,29 @@ export default function RemittanceTable() {
 
   /* ============================================================
      SELECT / DESELECT ALL FILTERED REMITTANCES
+
+     Selects ALL filtered remittances regardless of fund source.
   ============================================================ */
 
   function handleSelectAll(checked: boolean) {
-    const filteredIds = filteredData.map((item) => item.id);
+    const filteredIds = filteredData.map(
+      (item) => item.id
+    );
+
     const filteredIdSet = new Set(filteredIds);
 
     if (!checked) {
       setSelectedIds((previous) =>
         previous.filter((id) => !filteredIdSet.has(id))
       );
+
       return;
-    }
-
-    const currentlySelectedRows = data.filter((item) =>
-      selectedIds.includes(item.id)
-    );
-
-    const selectedGroup = currentlySelectedRows.length > 0
-      ? getConsolidationGroup(currentlySelectedRows[0].fund_source_id)
-      : null;
-
-    if (
-      currentlySelectedRows.some(
-        (item) => getConsolidationGroup(item.fund_source_id) !== selectedGroup
-      )
-    ) {
-      void Swal.fire({
-        title: "Different Consolidation Group",
-        text: "Please select remittances from only one consolidation group at a time.",
-        icon: "warning",
-        confirmButtonColor: "#2563eb",
-      });
-      return;
-    }
-
-    const targetGroup = selectedGroup || (
-      filteredData[0]
-        ? getConsolidationGroup(filteredData[0].fund_source_id)
-        : null
-    );
-
-    if (!targetGroup) return;
-
-    const eligibleFilteredIds = filteredData
-      .filter((item) =>
-        getConsolidationGroup(item.fund_source_id) === targetGroup
-      )
-      .map((item) => item.id);
-
-    const containsOtherGroups = filteredData.some((item) =>
-      getConsolidationGroup(item.fund_source_id) !== targetGroup
-    );
-
-    if (containsOtherGroups && !selectedGroup) {
-      void Swal.fire({
-        title: "Select All",
-        text: "The list contains multiple consolidation groups. Only the first eligible group's remittances will be selected. Use the fund source filter to select another group.",
-        icon: "info",
-        confirmButtonColor: "#2563eb",
-      });
     }
 
     setSelectedIds((previous) =>
-      Array.from(new Set([...previous, ...eligibleFilteredIds]))
+      Array.from(
+        new Set([...previous, ...filteredIds])
+      )
     );
   }
 
@@ -398,6 +301,9 @@ export default function RemittanceTable() {
 
   /* ============================================================
      GENERATE CONSOLIDATED RCD
+
+     Allows multiple fund sources.
+     No consolidation group restrictions.
   ============================================================ */
 
   async function handleGenerateConsolidated() {
@@ -414,28 +320,16 @@ export default function RemittanceTable() {
 
     const rowsToConsolidate = [...selectedRows];
 
-    const selectedGroups = [
-      ...new Set(
-        rowsToConsolidate.map((item) =>
-          getConsolidationGroup(item.fund_source_id)
-        )
-      ),
-    ];
-
-    if (selectedGroups.length !== 1) {
-      await Swal.fire({
-        title: "Different Consolidation Groups",
-        text: "RPT SEF must be consolidated separately. General Fund and RPT Basic may be consolidated together. Other fund sources must be consolidated separately.",
-        icon: "warning",
-        confirmButtonText: "OK",
-        confirmButtonColor: "#2563eb",
-      });
-
-      return;
-    }
+    /* ==========================================================
+       GET SELECTED FUND SOURCES
+    ========================================================== */
 
     const selectedFundSourceIds = [
-      ...new Set(rowsToConsolidate.map((item) => item.fund_source_id)),
+      ...new Set(
+        rowsToConsolidate.map(
+          (item) => item.fund_source_id
+        )
+      ),
     ];
 
     const actualFundSourceId =
@@ -445,19 +339,33 @@ export default function RemittanceTable() {
 
     const fundLabel = selectedFundSourceIds
       .map((id) => {
-        const fund = fundSources.find((item) => item.id === id);
+        const fund = fundSources.find(
+          (item) => item.id === id
+        );
+
         return fund
           ? `${fund.fundCode} - ${fund.fundName}`
-          : rowsToConsolidate.find((item) => item.fund_source_id === id)?.fund_source || id;
+          : rowsToConsolidate.find(
+              (item) => item.fund_source_id === id
+            )?.fund_source || id;
       })
       .join(" + ");
+
+    /* ==========================================================
+       REMITTANCE IDS
+    ========================================================== */
 
     const remittanceIds = rowsToConsolidate.map(
       (item) => item.id
     );
 
+    /* ==========================================================
+       TOTAL AMOUNT
+    ========================================================== */
+
     const amountToConsolidate = rowsToConsolidate.reduce(
-      (total, item) => total + Number(item.amount || 0),
+      (total, item) =>
+        total + Number(item.amount || 0),
       0
     );
 
@@ -612,7 +520,8 @@ export default function RemittanceTable() {
           "consolidated-rcd-no"
         ) as HTMLInputElement | null;
 
-        const consolidatedRcdNo = input?.value.trim() || "";
+        const consolidatedRcdNo =
+          input?.value.trim() || "";
 
         if (!consolidatedRcdNo) {
           Swal.showValidationMessage(
@@ -670,6 +579,10 @@ export default function RemittanceTable() {
             "Failed to generate Consolidated RCD."
         );
       }
+
+      /* ========================================================
+         SUCCESS MESSAGE
+      ======================================================== */
 
       await Swal.fire({
         title: "Consolidated RCD Generated",
@@ -744,9 +657,11 @@ export default function RemittanceTable() {
   return (
     <>
       <div className="flex h-full min-h-0 flex-col bg-white">
+
         {/* TOOLBAR */}
 
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white p-4">
+
           <select
             value={fundSource}
             onChange={(event) =>
@@ -765,6 +680,7 @@ export default function RemittanceTable() {
           </select>
 
           <div className="flex flex-wrap items-center gap-2">
+
             <button
               type="button"
               onClick={handleRefresh}
@@ -775,6 +691,7 @@ export default function RemittanceTable() {
                 size={15}
                 className={refreshing ? "animate-spin" : ""}
               />
+
               {refreshing ? "Refreshing..." : "Refresh"}
             </button>
 
@@ -802,6 +719,7 @@ export default function RemittanceTable() {
                 ? "Generating..."
                 : `Consolidate Selected (${selectedRows.length})`}
             </button>
+
           </div>
         </div>
 
@@ -817,6 +735,7 @@ export default function RemittanceTable() {
 
         {!loading && !error && (
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-slate-50 px-5 py-3">
+
             <div className="text-xs text-slate-500">
               {fundSource === "ALL"
                 ? "All Fund Sources"
@@ -840,6 +759,7 @@ export default function RemittanceTable() {
             </div>
 
             <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs">
+
               <div className="text-slate-500">
                 Selected:{" "}
                 <span className="font-bold text-blue-700">
@@ -853,6 +773,7 @@ export default function RemittanceTable() {
                   {formatAmount(selectedTotal)}
                 </span>
               </div>
+
             </div>
           </div>
         )}
@@ -861,8 +782,10 @@ export default function RemittanceTable() {
 
         <div className="min-h-0 flex-1 overflow-auto">
           <table className="w-full min-w-[850px] text-sm">
+
             <thead className="sticky top-0 z-10 bg-slate-50">
               <tr className="border-b border-slate-200 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+
                 <th className="w-14 px-5 py-3 text-center">
                   <input
                     type="checkbox"
@@ -900,10 +823,12 @@ export default function RemittanceTable() {
                 <th className="px-5 py-3 text-center">
                   Action
                 </th>
+
               </tr>
             </thead>
 
             <tbody className="divide-y divide-slate-100">
+
               {loading ? (
                 <tr>
                   <td
@@ -941,6 +866,7 @@ export default function RemittanceTable() {
                           : "hover:bg-slate-50"
                       }`}
                     >
+
                       <td className="px-5 py-4 text-center">
                         <input
                           type="checkbox"
@@ -992,10 +918,12 @@ export default function RemittanceTable() {
                           View
                         </button>
                       </td>
+
                     </tr>
                   );
                 })
               )}
+
             </tbody>
           </table>
         </div>
@@ -1003,6 +931,7 @@ export default function RemittanceTable() {
         {/* PAGINATION */}
 
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-white px-5 py-3">
+
           <div className="text-xs text-slate-500">
             Showing{" "}
             <span className="font-semibold text-slate-700">
@@ -1025,6 +954,7 @@ export default function RemittanceTable() {
           </div>
 
           <div className="flex items-center gap-1">
+
             <button
               type="button"
               disabled={currentPage === 1}
@@ -1054,6 +984,7 @@ export default function RemittanceTable() {
             >
               <ChevronRight size={16} />
             </button>
+
           </div>
         </div>
       </div>

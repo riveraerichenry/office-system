@@ -3,6 +3,9 @@ import { NextRequest, NextResponse } from "next/server";
 import jwt from "jsonwebtoken";
 import { pool } from "@/lib/db";
 
+const GENERAL_FUND_ID =
+  "c3fccaef-ba38-4fb0-8179-d3249ec712f6";
+
 /* ============================================================
    AUTHENTICATION
 ============================================================ */
@@ -75,8 +78,6 @@ export async function GET(
 
     const { id } = await params;
 
-    console.log("Loading Consolidated RCD ID:", id);
-
     if (!id) {
       return NextResponse.json(
         {
@@ -145,12 +146,29 @@ export async function GET(
     const header = headerResult.rows[0];
 
     /* ========================================================
+       DETERMINE DISPLAY FUND SOURCE
+
+       The consolidation API determines the actual fund source:
+       - Same fund source = original fund source.
+       - Multiple fund sources = General Fund.
+
+       This route only displays the saved header fund source.
+    ======================================================== */
+
+    const isGeneralFund =
+      String(header.fund_source_id ?? "").toLowerCase() ===
+      GENERAL_FUND_ID.toLowerCase();
+
+    const displayFundName = isGeneralFund
+      ? "GENERAL FUND"
+      : header.fund_name || "";
+
+    const displayFundAcronym = isGeneralFund
+      ? "GENERAL FUND"
+      : header.acronym || null;
+
+    /* ========================================================
        GET CONSOLIDATED REMITTANCE ITEMS
-
-       FIX:
-       Use public.rcd_remittance_transactions.
-
-       Each consolidated item represents one remittance.
     ======================================================== */
 
     const itemsResult = await pool.query(
@@ -161,14 +179,10 @@ export async function GET(
           cti.rcd_transaction_id,
           cti.amount,
 
-          /* REMITTANCE DETAILS */
-
           rmt.remittance_no,
           rmt.remittance_date,
           rmt.total_amount AS remittance_amount,
           rmt.status AS remittance_status,
-
-          /* ORIGINAL RCD DETAILS */
 
           rt.report_no AS rcd_no,
           rt.report_date AS rcd_date,
@@ -176,11 +190,7 @@ export async function GET(
           rt.date_to,
           rt.rcd_by,
 
-          /* COLLECTOR */
-
           collector.full_name AS collector,
-
-          /* OFFICIAL RECEIPT RANGE */
 
           MIN(ri.or_number) AS or_from,
           MAX(ri.or_number) AS or_to,
@@ -220,24 +230,45 @@ export async function GET(
           rt.rcd_by,
 
           collector.full_name
-
-        ORDER BY
-          rmt.remittance_date ASC NULLS LAST,
-          rmt.remittance_no ASC
       `,
       [id]
     );
 
-    console.log(
-      "Consolidated RCD items found:",
-      itemsResult.rows.length
+    /* ========================================================
+       NATURAL SORT BY REMITTANCE NUMBER
+
+       Example:
+       REM-1
+       REM-2
+       REM-3
+       REM-10
+    ======================================================== */
+
+    const collator = new Intl.Collator(undefined, {
+      numeric: true,
+      sensitivity: "base",
+    });
+
+    const sortedItems = [...itemsResult.rows].sort(
+      (a, b) => {
+        const comparison = collator.compare(
+          String(a.remittance_no ?? ""),
+          String(b.remittance_no ?? "")
+        );
+
+        if (comparison !== 0) {
+          return comparison;
+        }
+
+        return String(a.id).localeCompare(String(b.id));
+      }
     );
 
     /* ========================================================
-       MAP ITEMS TO FRONTEND RESPONSE
+       MAP ITEMS
     ======================================================== */
 
-    const items = itemsResult.rows.map((item, index) => ({
+    const items = sortedItems.map((item, index) => ({
       id: item.id,
 
       no: index + 1,
@@ -254,12 +285,14 @@ export async function GET(
       rcdBy: item.rcd_by || "",
 
       orFrom:
-        item.or_from !== null && item.or_from !== undefined
+        item.or_from !== null &&
+        item.or_from !== undefined
           ? String(item.or_from)
           : "",
 
       orTo:
-        item.or_to !== null && item.or_to !== undefined
+        item.or_to !== null &&
+        item.or_to !== undefined
           ? String(item.or_to)
           : "",
 
@@ -290,8 +323,8 @@ export async function GET(
           : null,
 
       fundCode: header.fund_code || "",
-      fundName: header.fund_name || "",
-      fundAcronym: header.acronym || null,
+      fundName: displayFundName,
+      fundAcronym: displayFundAcronym,
 
       accountable: header.accountable || "",
 
@@ -312,11 +345,6 @@ export async function GET(
 
       items,
     };
-
-    console.log(
-      "Consolidated RCD loaded successfully:",
-      consolidated.consolidatedNo
-    );
 
     return NextResponse.json(
       {
@@ -345,8 +373,6 @@ export async function GET(
       message === "User not found"
     ) {
       status = 401;
-    } else if (message === "JWT_SECRET is not configured.") {
-      status = 500;
     }
 
     return NextResponse.json(

@@ -14,13 +14,20 @@ import {
   Loader2,
 } from "lucide-react";
 
+function getLocalDate(): string {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+
+  return `${year}-${month}-${day}`;
+}
+
 export default function DisbursementCheckAdvicePage() {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [selectedItems, setSelectedItems] = useState<CheckAssignment[]>([]);
 
-  const [adviceDate, setAdviceDate] = useState(
-    new Date().toISOString().split("T")[0]
-  );
+  const [adviceDate, setAdviceDate] = useState<string>(getLocalDate());
 
   const [remarks, setRemarks] = useState("");
   const [saving, setSaving] = useState(false);
@@ -45,14 +52,30 @@ export default function DisbursementCheckAdvicePage() {
     }).format(Number(value || 0));
   };
 
-  const formatDate = (
-    value: string | null | undefined
-  ) => {
+  const formatDate = (value: string | null | undefined) => {
     if (!value) return "";
+
+    // Avoid timezone shifting for date-only values.
+    const dateOnly = String(value).slice(0, 10);
+
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateOnly);
+
+    if (match) {
+      const [, year, month, day] = match;
+      return new Date(
+        Number(year),
+        Number(month) - 1,
+        Number(day)
+      ).toLocaleDateString("en-PH", {
+        year: "numeric",
+        month: "short",
+        day: "numeric",
+      });
+    }
 
     const date = new Date(value);
 
-    if (isNaN(date.getTime())) return String(value);
+    if (Number.isNaN(date.getTime())) return String(value);
 
     return date.toLocaleDateString("en-PH", {
       year: "numeric",
@@ -75,31 +98,55 @@ export default function DisbursementCheckAdvicePage() {
       return;
     }
 
-    if (!adviceDate) {
-      setError("Please select an advice date.");
+    // Validate and preserve the date as YYYY-MM-DD.
+    const normalizedDate = String(adviceDate).trim();
+
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(normalizedDate)) {
+      setError("Invalid advice date. Please select a valid date.");
+      return;
+    }
+
+    const [year, month, day] = normalizedDate.split("-").map(Number);
+    const checkDate = new Date(Date.UTC(year, month - 1, day));
+
+    if (
+      checkDate.getUTCFullYear() !== year ||
+      checkDate.getUTCMonth() !== month - 1 ||
+      checkDate.getUTCDate() !== day
+    ) {
+      setError("Invalid advice date. Please select a valid date.");
       return;
     }
 
     try {
       setSaving(true);
 
-      const response = await fetch("/budget/api/check-issuance/check-advice", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          check_assign_ids: selectedIds,
-          advice_date: adviceDate,
-          remarks,
-        }),
-      });
+      const payload = {
+        check_assign_ids: selectedIds,
+        advice_date: normalizedDate,
+        remarks: remarks.trim(),
+      };
+
+      console.log("Preparing check advice:", payload);
+
+      const response = await fetch(
+        "/budget/api/check-issuance/check-advice",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(payload),
+        }
+      );
 
       const result = await response.json();
 
       if (!response.ok) {
         throw new Error(
-          result?.message || "Failed to prepare check advice."
+          result?.message ||
+            result?.error ||
+            "Failed to prepare check advice."
         );
       }
 
@@ -111,7 +158,7 @@ export default function DisbursementCheckAdvicePage() {
       setSelectedIds([]);
       setSelectedItems([]);
 
-      // Refresh assigned-check table
+      // Refresh the assigned-check table.
       setRefreshKey((prev) => prev + 1);
     } catch (err) {
       console.error("Prepare check advice error:", err);
@@ -262,7 +309,6 @@ export default function DisbursementCheckAdvicePage() {
           </div>
 
           <div className="flex flex-col gap-2 sm:flex-row">
-            {/* Print */}
             <button
               type="button"
               onClick={handlePrint}
@@ -273,7 +319,6 @@ export default function DisbursementCheckAdvicePage() {
               Print Preview
             </button>
 
-            {/* Prepare Advice */}
             <button
               type="button"
               onClick={handleSaveAdvice}

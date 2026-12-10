@@ -3,27 +3,8 @@ import { NextRequest, NextResponse } from "next/server";
 import jwt from "jsonwebtoken";
 import { pool } from "@/lib/db";
 
-const GENERAL_FUND_ID = "c3fccaef-ba38-4fb0-8179-d3249ec712f6";
-const RPT_BASIC_FUND_ID = "a30624dd-f490-424a-984d-fe5f5e93277a";
-const RPT_SEF_FUND_ID = "2a29a5c5-01d8-4202-8cf9-8a6659865f01";
-
-function getConsolidationGroup(fundSourceId: string): string {
-  const id = String(fundSourceId || "").toLowerCase();
-
-  if (
-    id === GENERAL_FUND_ID.toLowerCase() ||
-    id === RPT_BASIC_FUND_ID.toLowerCase()
-  ) {
-    return "GENERAL_AND_RPT_BASIC";
-  }
-
-  if (id === RPT_SEF_FUND_ID.toLowerCase()) {
-    return "RPT_SEF";
-  }
-
-  // All other fund sources remain restricted to their own fund source.
-  return `FUND:${id}`;
-}
+const GENERAL_FUND_ID =
+  "c3fccaef-ba38-4fb0-8179-d3249ec712f6";
 
 /* ============================================================
    AUTHENTICATION
@@ -73,18 +54,24 @@ async function authenticateUser(request: NextRequest) {
    Request:
    {
      "remittance_ids": ["uuid", "uuid"],
-     "fund_source_id": "uuid",
+     "fund_source_id": "uuid or null",
      "consolidated_rcd_no": "YOUR-RCD-NUMBER"
    }
 
-   The entered number is saved as consolidated_no.
+   RULES:
+   - Any combination of fund sources may be selected.
+   - Each remittance retains its own fund source.
+   - Same fund source = use that fund source.
+   - Multiple fund sources = use GENERAL FUND.
 ============================================================ */
 
 export async function POST(request: NextRequest) {
   let client;
+  let transactionStarted = false;
 
   try {
     const currentUser = await authenticateUser(request);
+
     client = await pool.connect();
 
     let body: {
@@ -97,7 +84,10 @@ export async function POST(request: NextRequest) {
       body = await request.json();
     } catch {
       return NextResponse.json(
-        { success: false, error: "Invalid request body." },
+        {
+          success: false,
+          error: "Invalid request body.",
+        },
         { status: 400 }
       );
     }
@@ -186,8 +176,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Optional for a mixed General Fund + RPT BASIC consolidation.
-    // The backend determines the actual source IDs from the locked records.
     const requestedFundSourceId =
       typeof body.fund_source_id === "string"
         ? body.fund_source_id.trim()
@@ -198,12 +186,10 @@ export async function POST(request: NextRequest) {
     ======================================================== */
 
     await client.query("BEGIN");
+    transactionStarted = true;
 
     /* ========================================================
-       CHECK NUMBER UNIQUENESS
-
-       The database should also have a UNIQUE constraint on
-       consolidated_no to protect against concurrent requests.
+       CHECK CONSOLIDATED RCD NUMBER UNIQUENESS
     ======================================================== */
 
     const numberCheck = await client.query(
@@ -220,6 +206,7 @@ export async function POST(request: NextRequest) {
       const error = new Error(
         `Consolidated RCD Number "${consolidatedNo}" already exists. Please enter a different number.`
       );
+
       Object.assign(error, { statusCode: 409 });
       throw error;
     }
@@ -227,8 +214,10 @@ export async function POST(request: NextRequest) {
     /* ========================================================
        LOCK SELECTED REMITTANCES
 
-       Use the remittance snapshot table.
-       Preserve the user's selected order.
+       Use rmt.fund_source_id because the fund source belongs
+       to the remittance being consolidated.
+
+       Do not use rt.fund_source_id as the source of truth.
     ======================================================== */
 
     const remittanceResult = await client.query(
@@ -240,14 +229,14 @@ export async function POST(request: NextRequest) {
           rmt.total_amount,
           rmt.status,
           rmt.rcd_transaction_id,
-          rt.fund_source_id,
+          rmt.fund_source_id AS remittance_fund_source_id,
           fs.fund_code,
           fs.fund_name
         FROM public.rcd_remittance_transactions rmt
         INNER JOIN public.rcd_transaction rt
           ON rt.id = rmt.rcd_transaction_id
         LEFT JOIN public.fund_sources fs
-          ON fs.id = rt.fund_source_id
+          ON fs.id = rmt.fund_source_id
         WHERE rmt.id = ANY($1::uuid[])
         ORDER BY array_position($1::uuid[], rmt.id)
         FOR UPDATE OF rmt
@@ -259,26 +248,29 @@ export async function POST(request: NextRequest) {
       const error = new Error(
         "One or more selected remittances could not be found. Refresh the table and try again."
       );
+
       Object.assign(error, { statusCode: 404 });
       throw error;
     }
 
     /* ========================================================
-       VALIDATE CONSOLIDATION GROUP
+       VALIDATE FUND SOURCE INFORMATION
 
-       General Fund (101) and RPT BASIC (105) may be combined.
-       RPT SEF (103) must remain separate.
-       Every other fund source remains same-source-only.
+       Mixed fund sources are allowed.
+
+       Each remittance keeps its own fund_source_id in
+       rcd_remittance_transactions.
     ======================================================== */
 
-    const fundSourceIds = remittanceResult.rows.map(
-      (row) => String(row.fund_source_id || "")
+    const fundSourceIds = remittanceResult.rows.map((row) =>
+      String(row.remittance_fund_source_id || "").trim()
     );
 
     if (fundSourceIds.some((id) => !id)) {
       const error = new Error(
-        "One or more remittances have no fund source."
+        "One or more selected remittances have no fund source. Please check the remittance records."
       );
+
       Object.assign(error, { statusCode: 400 });
       throw error;
     }
@@ -287,19 +279,15 @@ export async function POST(request: NextRequest) {
       ...new Set(fundSourceIds.map((id) => id.toLowerCase())),
     ];
 
-    const consolidationGroups = [
-      ...new Set(
-        fundSourceIds.map((id) => getConsolidationGroup(id))
-      ),
-    ];
+    /* ========================================================
+       VALIDATE REQUESTED FUND SOURCE
 
-    if (consolidationGroups.length !== 1) {
-      const error = new Error(
-        "These remittances belong to different consolidation groups. General Fund and RPT BASIC may be consolidated together, but RPT SEF must be consolidated separately. Other fund sources must be consolidated separately."
-      );
-      Object.assign(error, { statusCode: 400 });
-      throw error;
-    }
+       If only one fund source is selected, verify that the
+       submitted fund source matches it.
+
+       If multiple fund sources are selected, the consolidated
+       header will automatically use GENERAL FUND.
+    ======================================================== */
 
     if (
       requestedFundSourceId &&
@@ -309,22 +297,24 @@ export async function POST(request: NextRequest) {
       const error = new Error(
         "The selected remittances do not belong to the requested fund source. Refresh and try again."
       );
+
       Object.assign(error, { statusCode: 400 });
       throw error;
     }
 
-    // When General Fund is included with RPT BASIC, use General Fund
-    // as the Consolidated RCD's fund source.
-    // If General Fund is not included, retain the selected single fund source.
-    // This ensures deposit transactions can retrieve the fund source from
-    // the Consolidated RCD header.
-    const hasGeneralFund = uniqueFundSourceIds.includes(
-      GENERAL_FUND_ID.toLowerCase()
-    );
+    /* ========================================================
+       DETERMINE CONSOLIDATED HEADER FUND SOURCE
 
-    const finalFundSourceId = hasGeneralFund
-      ? GENERAL_FUND_ID
-      : uniqueFundSourceIds[0];
+       Single fund source = that fund source.
+       Multiple fund sources = GENERAL FUND.
+
+       Individual remittance fund sources are NOT changed.
+    ======================================================== */
+
+    const finalFundSourceId =
+      uniqueFundSourceIds.length === 1
+        ? uniqueFundSourceIds[0]
+        : GENERAL_FUND_ID;
 
     /* ========================================================
        PREVENT RE-CONSOLIDATION
@@ -367,8 +357,7 @@ export async function POST(request: NextRequest) {
     ======================================================== */
 
     const totalAmount = remittanceResult.rows.reduce(
-      (total, row) =>
-        total + Number(row.total_amount || 0),
+      (total, row) => total + Number(row.total_amount || 0),
       0
     );
 
@@ -379,10 +368,9 @@ export async function POST(request: NextRequest) {
     /* ========================================================
        INSERT CONSOLIDATED RCD PARENT
 
-       IMPORTANT:
-       consolidated_no = number entered by the user
-       prepared_by     = currently logged-in user
-       status          = PENDING
+       fund_source_id receives:
+       - Original source when all remittances share one.
+       - GENERAL_FUND_ID when multiple sources are selected.
     ======================================================== */
 
     const consolidatedResult = await client.query(
@@ -432,6 +420,9 @@ export async function POST(request: NextRequest) {
 
     /* ========================================================
        INSERT CONSOLIDATED ITEMS
+
+       Each item references its original remittance.
+       The original remittance retains its own fund source.
     ======================================================== */
 
     for (const remittance of remittanceResult.rows) {
@@ -461,6 +452,7 @@ export async function POST(request: NextRequest) {
     ======================================================== */
 
     await client.query("COMMIT");
+    transactionStarted = false;
 
     return NextResponse.json(
       {
@@ -473,6 +465,8 @@ export async function POST(request: NextRequest) {
           fundSourceId: consolidated.fund_source_id,
           totalAmount: Number(consolidated.total_amount || 0),
           totalRemittances: remittanceIds.length,
+          totalFundSources: uniqueFundSourceIds.length,
+          isMixedFundSources: uniqueFundSourceIds.length > 1,
           status: consolidated.status,
           preparedBy: consolidated.prepared_by,
           accountable: currentUser.full_name,
@@ -483,11 +477,14 @@ export async function POST(request: NextRequest) {
       { status: 201 }
     );
   } catch (error) {
-    if (client) {
+    if (client && transactionStarted) {
       try {
         await client.query("ROLLBACK");
       } catch (rollbackError) {
-        console.error("Consolidated RCD rollback error:", rollbackError);
+        console.error(
+          "Consolidated RCD rollback error:",
+          rollbackError
+        );
       }
     }
 

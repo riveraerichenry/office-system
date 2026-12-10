@@ -8,31 +8,37 @@ import {
   Search,
   ChevronLeft,
   ChevronRight,
+  Receipt,
 } from "lucide-react";
+
 import { useMemo, useState, useEffect } from "react";
 import type { DVRecord } from "./types";
 
 type DVTableRow = DVRecord & {
   check_number?: string | null;
   check_assigned_at?: string | null;
+  dv_type?: string | null;
 };
 
 type Props = {
   rows: DVRecord[];
   loading?: boolean;
   onCreate: () => void;
+  onCreateRemittance?: () => void;
   onRefresh: () => void;
   onView?: (row: DVRecord) => void;
 };
 
-const peso = (v: number | string) =>
+const peso = (value: number | string) =>
   new Intl.NumberFormat("en-PH", {
     style: "currency",
     currency: "PHP",
     minimumFractionDigits: 2,
-  }).format(Number(v || 0));
+  }).format(Number(value || 0));
 
-const formatAssignmentDate = (value?: string | null) => {
+const formatAssignmentDate = (
+  value?: string | null
+) => {
   if (!value) return null;
 
   const date = new Date(value);
@@ -50,6 +56,7 @@ export default function DVTable({
   rows,
   loading = false,
   onCreate,
+  onCreateRemittance,
   onRefresh,
   onView,
 }: Props) {
@@ -60,11 +67,21 @@ export default function DVTable({
   const filtered = useMemo(() => {
     const keyword = search.toLowerCase().trim();
 
-    return rows.filter((r) =>
-      [r.dv_no, r.payee, r.payor, r.status].some((v) =>
-        String(v || "").toLowerCase().includes(keyword)
-      )
-    );
+    return rows.filter((r) => {
+      const row = r as DVTableRow;
+
+      return [
+        row.dv_no,
+        row.payee,
+        row.payor,
+        row.status,
+        row.dv_type,
+      ].some((value) =>
+        String(value || "")
+          .toLowerCase()
+          .includes(keyword)
+      );
+    });
   }, [rows, search]);
 
   const totalRecords = filtered.length;
@@ -100,18 +117,19 @@ export default function DVTable({
   return (
     <div className="space-y-4">
       {/* HEADER */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="text-lg font-semibold text-slate-800">
             Disbursement Vouchers
           </h2>
 
           <p className="mt-1 text-xs text-slate-500">
-            Manage and review recorded disbursement vouchers.
+            Manage regular disbursements and trust liability remittances.
           </p>
         </div>
 
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button
             type="button"
             onClick={onRefresh}
@@ -125,6 +143,17 @@ export default function DVTable({
             Refresh
           </button>
 
+          {onCreateRemittance && (
+            <button
+              type="button"
+              onClick={onCreateRemittance}
+              className="inline-flex items-center gap-2 rounded-md border border-[#6689A5] bg-white px-3 py-2 text-xs font-semibold text-[#557992] hover:bg-[#EDF3F7]"
+            >
+              <Receipt size={14} />
+              Trust Remittance
+            </button>
+          )}
+
           <button
             type="button"
             onClick={onCreate}
@@ -137,13 +166,14 @@ export default function DVTable({
       </div>
 
       {/* SEARCH */}
+
       <div className="flex items-center gap-2 rounded-md border border-slate-200 bg-white px-3">
         <Search size={15} className="text-slate-400" />
 
         <input
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search DV number, payee, status..."
+          placeholder="Search DV number, payee, status, transaction type..."
           className="w-full py-2.5 text-xs outline-none"
         />
 
@@ -159,18 +189,22 @@ export default function DVTable({
       </div>
 
       {/* TABLE */}
+
       <div className="overflow-x-auto rounded-md border border-slate-200 bg-white">
-        <table className="w-full min-w-[800px] text-left">
+        <table className="w-full min-w-[900px] text-left">
           <thead className="bg-[#EDF3F7] text-[11px] font-semibold text-slate-500">
             <tr>
               <th className="px-3 py-2.5">DV Number</th>
               <th className="px-3 py-2.5">Date</th>
               <th className="px-3 py-2.5">Payee</th>
+              <th className="px-3 py-2.5">Transaction Type</th>
               <th className="px-3 py-2.5 text-right">
-                Total Amount
+                Net Amount
               </th>
               <th className="px-3 py-2.5">Status</th>
-              <th className="px-3 py-2.5 text-center">Action</th>
+              <th className="px-3 py-2.5 text-center">
+                Action
+              </th>
             </tr>
           </thead>
 
@@ -178,7 +212,7 @@ export default function DVTable({
             {loading ? (
               <tr>
                 <td
-                  colSpan={6}
+                  colSpan={7}
                   className="py-10 text-center text-xs text-slate-400"
                 >
                   Loading vouchers...
@@ -196,6 +230,10 @@ export default function DVTable({
                   String(row.status || "").toLowerCase() ===
                   "pending";
 
+                const isRemittance =
+                  String(row.dv_type || "").toLowerCase() ===
+                  "trust_remittance";
+
                 const assignmentDate = isAssigned
                   ? formatAssignmentDate(
                       row.check_assigned_at
@@ -209,7 +247,10 @@ export default function DVTable({
                     tabIndex={0}
                     onClick={() => onView?.(r)}
                     onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
+                      if (
+                        e.key === "Enter" ||
+                        e.key === " "
+                      ) {
                         e.preventDefault();
                         onView?.(r);
                       }
@@ -218,11 +259,13 @@ export default function DVTable({
                     title="Click to view voucher details"
                   >
                     {/* DV NUMBER */}
+
                     <td className="px-3 py-2.5 text-xs font-semibold text-slate-700">
                       {r.dv_no}
                     </td>
 
                     {/* DV DATE */}
+
                     <td className="px-3 py-2.5 text-xs text-slate-500">
                       {r.dv_date
                         ? String(r.dv_date).slice(0, 10)
@@ -230,33 +273,48 @@ export default function DVTable({
                     </td>
 
                     {/* PAYEE */}
+
                     <td className="px-3 py-2.5 text-xs text-slate-600">
                       {r.payee}
                     </td>
 
-                    {/* TOTAL AMOUNT - NET AMOUNT */}
-                    <td className="px-3 py-2.5 text-right text-xs font-semibold tabular-nums">
+                    {/* TYPE */}
+
+                    <td className="px-3 py-2.5">
+                      {isRemittance ? (
+                        <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-100 px-2.5 py-1 text-[10px] font-semibold text-blue-700">
+                          <Receipt size={11} />
+                          Trust Remittance
+                        </span>
+                      ) : (
+                        <span className="inline-flex rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-semibold text-slate-600">
+                          Regular Disbursement
+                        </span>
+                      )}
+                    </td>
+
+                    {/* NET AMOUNT */}
+
+                    <td className="px-3 py-2.5 text-right text-xs font-semibold tabular-nums text-slate-800">
                       {peso(r.net_amount)}
                     </td>
 
-                    {/* STATUS + CHECK DETAILS */}
+                    {/* STATUS */}
+
                     <td className="px-3 py-2.5">
                       {isAssigned ? (
                         <div className="flex flex-col items-start gap-1.5">
-                          {/* STATUS BADGE */}
                           <span className="inline-flex items-center gap-1.5 rounded-full bg-green-100 px-2.5 py-1 text-[10px] font-semibold text-green-700">
                             <span className="h-1.5 w-1.5 rounded-full bg-green-500" />
                             Check Assigned
                           </span>
 
-                          {/* CHECK NUMBER */}
                           {row.check_number && (
                             <span className="text-[11px] font-semibold text-slate-700">
                               Check No. {row.check_number}
                             </span>
                           )}
 
-                          {/* ASSIGNMENT DATE */}
                           {assignmentDate && (
                             <span className="text-[10px] text-slate-500">
                               Assigned {assignmentDate}
@@ -276,6 +334,7 @@ export default function DVTable({
                     </td>
 
                     {/* ACTION */}
+
                     <td className="px-3 py-2.5 text-center">
                       <button
                         type="button"
@@ -295,7 +354,7 @@ export default function DVTable({
             ) : (
               <tr>
                 <td
-                  colSpan={6}
+                  colSpan={7}
                   className="py-10 text-center text-xs text-slate-400"
                 >
                   {search
@@ -309,6 +368,7 @@ export default function DVTable({
       </div>
 
       {/* PAGINATION */}
+
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="text-[11px] text-slate-500">
           Showing{" "}
@@ -327,7 +387,6 @@ export default function DVTable({
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          {/* PAGE SIZE */}
           <div className="flex items-center gap-2">
             <span className="text-[11px] text-slate-500">
               Rows per page
@@ -346,7 +405,6 @@ export default function DVTable({
             </select>
           </div>
 
-          {/* PAGE INDICATOR */}
           <span className="text-[11px] text-slate-500">
             Page{" "}
             <span className="font-semibold text-slate-700">
@@ -358,7 +416,6 @@ export default function DVTable({
             </span>
           </span>
 
-          {/* PAGINATION BUTTONS */}
           <div className="flex items-center gap-1">
             <button
               type="button"

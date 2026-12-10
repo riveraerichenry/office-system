@@ -1,6 +1,13 @@
+
 import { NextRequest, NextResponse } from "next/server";
 import jwt from "jsonwebtoken";
 import { pool } from "@/lib/db";
+
+/* ============================================================
+   CONSTANTS
+============================================================ */
+
+const GENERAL_FUND_ID = "c3fccaef-ba38-4fb0-8179-d3249ec712f6";
 
 /* ============================================================
    AUTHENTICATION
@@ -43,6 +50,25 @@ async function authenticateUser(request: NextRequest) {
   }
 
   return userResult.rows[0];
+}
+
+/* ============================================================
+   NATURAL SORTING
+
+   Example:
+   REM-2
+   REM-3
+   REM-10
+============================================================ */
+
+function compareRemittanceNumbers(
+  a: string | null | undefined,
+  b: string | null | undefined
+) {
+  return new Intl.Collator(undefined, {
+    numeric: true,
+    sensitivity: "base",
+  }).compare(String(a || ""), String(b || ""));
 }
 
 /* ============================================================
@@ -179,7 +205,7 @@ export async function GET(request: NextRequest) {
 
       consolidatedNo: row.consolidated_no,
 
-      // FIX: use created_at for the table's displayed date.
+      // Use created_at for the table's displayed date.
       consolidatedDate: row.created_at,
 
       // Preserve the original database date separately.
@@ -257,11 +283,18 @@ export async function GET(request: NextRequest) {
 /* ============================================================
    POST CREATE CONSOLIDATED RCD
 
-   INSERT WORKFLOW PRESERVED
+   EXISTING WORKFLOW PRESERVED
+
+   FUND SOURCE RULE:
+   - Same fund source: use that fund source.
+   - Multiple fund sources: use General Fund.
+   - Individual remittance fund sources remain unchanged.
 ============================================================ */
 
 export async function POST(request: NextRequest) {
   const client = await pool.connect();
+
+  let transactionStarted = false;
 
   try {
     const currentUser = await authenticateUser(request);
@@ -274,6 +307,7 @@ export async function POST(request: NextRequest) {
       ? body.remittance_ids
       : [];
 
+    // Kept for compatibility with the existing request body.
     const requestedFundSourceId =
       body.fund_source_id || null;
 
@@ -312,9 +346,15 @@ export async function POST(request: NextRequest) {
     }
 
     await client.query("BEGIN");
+    transactionStarted = true;
 
     /* ========================================================
        LOCK SELECTED REMITTANCES
+
+       FUND SOURCE:
+       rcd_remittance_transactions.fund_source_id
+
+       Do not get the fund source from rcd_transaction.
     ======================================================== */
 
     const remittanceResult = await client.query(
@@ -326,19 +366,15 @@ export async function POST(request: NextRequest) {
           rmt.total_amount,
           rmt.status,
           rmt.rcd_transaction_id,
-
-          rt.fund_source_id,
+          rmt.fund_source_id,
 
           fs.fund_code,
           fs.fund_name
 
-        FROM remittance_transactions rmt
-
-        INNER JOIN rcd_transaction rt
-          ON rt.id = rmt.rcd_transaction_id
+        FROM rcd_remittance_transactions rmt
 
         LEFT JOIN fund_sources fs
-          ON fs.id = rt.fund_source_id
+          ON fs.id = rmt.fund_source_id
 
         WHERE rmt.id = ANY($1::uuid[])
 
@@ -356,6 +392,7 @@ export async function POST(request: NextRequest) {
       uniqueRemittanceIds.length
     ) {
       await client.query("ROLLBACK");
+      transactionStarted = false;
 
       return NextResponse.json(
         {
@@ -368,43 +405,54 @@ export async function POST(request: NextRequest) {
     }
 
     /* ========================================================
-       FUND SOURCE VALIDATION
+       SORT REMITTANCES NATURALLY
+
+       This ensures the first remittance number is correct
+       when generating the consolidated RCD number.
+    ======================================================== */
+
+    remittanceResult.rows.sort((a, b) =>
+      compareRemittanceNumbers(
+        a.remittance_no,
+        b.remittance_no
+      )
+    );
+
+    /* ========================================================
+       DETERMINE ACTUAL FUND SOURCES
+
+       Each remittance retains its own fund_source_id.
+
+       The consolidated parent uses:
+       - The only fund source if all are the same.
+       - General Fund if multiple fund sources are selected.
     ======================================================== */
 
     const actualFundSourceIds = [
       ...new Set(
         remittanceResult.rows
           .map((row) => row.fund_source_id)
-          .filter(Boolean)
+          .filter(
+            (id): id is string =>
+              typeof id === "string" && id.trim() !== ""
+          )
       ),
     ];
 
-    if (
-      requestedFundSourceId &&
-      actualFundSourceIds.some(
-        (id) => id !== requestedFundSourceId
-      )
-    ) {
-      await client.query("ROLLBACK");
+    let finalFundSourceId: string | null = null;
 
-      return NextResponse.json(
-        {
-          success: false,
-          error:
-            "The selected remittances do not all belong to the selected fund source.",
-        },
-        { status: 400 }
-      );
-    }
-
-    let finalFundSourceId = requestedFundSourceId;
-
-    if (
-      !finalFundSourceId &&
-      actualFundSourceIds.length === 1
-    ) {
+    if (actualFundSourceIds.length === 1) {
       finalFundSourceId = actualFundSourceIds[0];
+    } else if (actualFundSourceIds.length > 1) {
+      finalFundSourceId = GENERAL_FUND_ID;
     }
+
+    /*
+      requestedFundSourceId is intentionally not used to
+      override the actual fund source of the selected
+      remittances. The database records determine the result.
+    */
+    void requestedFundSourceId;
 
     /* ========================================================
        CHECK IF ALREADY CONSOLIDATED
@@ -436,6 +484,7 @@ export async function POST(request: NextRequest) {
       ];
 
       await client.query("ROLLBACK");
+      transactionStarted = false;
 
       return NextResponse.json(
         {
@@ -464,7 +513,10 @@ export async function POST(request: NextRequest) {
     /* ========================================================
        GENERATE CONSOLIDATED RCD NUMBER
 
-       First selected remittance number is used.
+       First naturally sorted remittance number is used.
+
+       If consolidated_rcd_no is supplied, use that value.
+       Otherwise, preserve the original CRCD- generation.
     ======================================================== */
 
     const primaryRemittanceNo =
@@ -475,6 +527,7 @@ export async function POST(request: NextRequest) {
       String(primaryRemittanceNo).trim() === ""
     ) {
       await client.query("ROLLBACK");
+      transactionStarted = false;
 
       return NextResponse.json(
         {
@@ -486,14 +539,33 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const suppliedConsolidatedNo =
+      typeof body.consolidated_rcd_no === "string"
+        ? body.consolidated_rcd_no.trim()
+        : "";
+
     const consolidatedNo =
+      suppliedConsolidatedNo ||
       `CRCD-${String(primaryRemittanceNo).trim()}`;
+
+    if (consolidatedNo.length > 100) {
+      await client.query("ROLLBACK");
+      transactionStarted = false;
+
+      return NextResponse.json(
+        {
+          success: false,
+          error:
+            "The Consolidated RCD Number must not exceed 100 characters.",
+        },
+        { status: 400 }
+      );
+    }
 
     /* ========================================================
        INSERT CONSOLIDATED PARENT
 
-       IMPORTANT:
-       This INSERT is preserved as provided.
+       Existing INSERT structure preserved.
     ======================================================== */
 
     const consolidatedResult = await client.query(
@@ -543,6 +615,9 @@ export async function POST(request: NextRequest) {
 
     /* ========================================================
        INSERT CONSOLIDATED ITEMS
+
+       Each item retains its original remittance_id.
+       The remittance's own fund_source_id is not changed.
     ======================================================== */
 
     for (const remittance of remittanceResult.rows) {
@@ -579,6 +654,11 @@ export async function POST(request: NextRequest) {
     ======================================================== */
 
     await client.query("COMMIT");
+    transactionStarted = false;
+
+    /* ========================================================
+       RESPONSE
+    ======================================================== */
 
     return NextResponse.json(
       {
@@ -605,10 +685,12 @@ export async function POST(request: NextRequest) {
       { status: 201 }
     );
   } catch (error) {
-    try {
-      await client.query("ROLLBACK");
-    } catch (rollbackError) {
-      console.error("Rollback error:", rollbackError);
+    if (transactionStarted) {
+      try {
+        await client.query("ROLLBACK");
+      } catch (rollbackError) {
+        console.error("Rollback error:", rollbackError);
+      }
     }
 
     console.error(

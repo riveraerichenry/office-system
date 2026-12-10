@@ -1,3 +1,4 @@
+
 import { NextResponse } from "next/server";
 import { pool } from "@/lib/db";
 
@@ -12,6 +13,8 @@ export async function GET() {
         dv.payor,
         dv.particulars,
         dv.grand_total,
+        dv.total_deductions,
+        dv.net_amount,
         dv.status,
         dv.created_at,
 

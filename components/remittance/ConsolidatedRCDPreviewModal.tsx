@@ -509,8 +509,23 @@ export default function ConsolidatedRCDPreviewModal({
     return amount / 2;
   };
 
+  // Display remittances in ascending remittance number order.
+  // numeric: true ensures R-2 appears before R-10.
   const sourceItems = Array.isArray(data?.items)
-    ? data.items
+    ? [...data.items].sort((a, b) =>
+        String(a.remittanceNo ?? "").localeCompare(
+          String(b.remittanceNo ?? ""),
+          undefined,
+          {
+            numeric: true,
+            sensitivity: "base",
+          }
+        )
+      )
+        .map((item, index) => ({
+          ...item,
+          no: index + 1,
+        }))
     : [];
 
   /* ==========================================================

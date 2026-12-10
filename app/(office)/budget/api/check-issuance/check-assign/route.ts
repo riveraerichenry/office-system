@@ -1,10 +1,12 @@
+
 import { NextResponse } from "next/server";
 import { pool } from "@/lib/db";
 import { cookies } from "next/headers";
 import jwt from "jsonwebtoken";
+import type { PoolClient } from "pg";
 
 export async function POST(request: Request) {
-  const client = await pool.connect();
+  let client: PoolClient | null = null;
   let transactionStarted = false;
 
   try {
@@ -16,7 +18,10 @@ export async function POST(request: Request) {
 
     if (!token) {
       return NextResponse.json(
-        { success: false, message: "Unauthorized. Please log in." },
+        {
+          success: false,
+          message: "Unauthorized. Please log in.",
+        },
         { status: 401 }
       );
     }
@@ -41,7 +46,10 @@ export async function POST(request: Request) {
       )
     ) {
       return NextResponse.json(
-        { success: false, message: "Invalid user authentication." },
+        {
+          success: false,
+          message: "Invalid user authentication.",
+        },
         { status: 401 }
       );
     }
@@ -74,11 +82,30 @@ export async function POST(request: Request) {
       );
     }
 
+    // Validate date format
+    if (
+      typeof check_date !== "string" ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(check_date)
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Invalid check date.",
+        },
+        { status: 400 }
+      );
+    }
+
+    // =========================================================
+    // 3. CONNECT TO DATABASE
+    // =========================================================
+    client = await pool.connect();
+
     await client.query("BEGIN");
     transactionStarted = true;
 
     // =========================================================
-    // 3. LOCK AND FETCH DV
+    // 4. LOCK AND FETCH DV
     // =========================================================
     const dvResult = await client.query(
       `
@@ -86,6 +113,8 @@ export async function POST(request: Request) {
         id,
         dv_no,
         grand_total,
+        total_deductions,
+        net_amount,
         status
       FROM public.disbursement_vouchers
       WHERE id = $1
@@ -101,20 +130,50 @@ export async function POST(request: Request) {
     const dv = dvResult.rows[0];
 
     // =========================================================
-    // 4. VALIDATE DV STATUS
+    // 5. VALIDATE DV AMOUNTS
+    // =========================================================
+    const grandTotal = Number(dv.grand_total);
+    const netAmount = Number(dv.net_amount);
+
+    if (!Number.isFinite(netAmount) || netAmount < 0) {
+      throw new Error(
+        "Invalid DV net amount. Please verify the disbursement voucher."
+      );
+    }
+
+    if (!Number.isFinite(grandTotal)) {
+      throw new Error(
+        "Invalid DV grand total. Please verify the disbursement voucher."
+      );
+    }
+
+    console.log("CHECK ASSIGNMENT AMOUNT VALIDATION:", {
+      dv_no: dv.dv_no,
+      grand_total: grandTotal,
+      total_deductions: Number(dv.total_deductions || 0),
+      net_amount: netAmount,
+      check_amount_to_insert: netAmount,
+    });
+
+    // =========================================================
+    // 6. VALIDATE DV STATUS
     // =========================================================
     const currentStatus = String(dv.status || "").toLowerCase();
 
     if (currentStatus === "assigned") {
-      throw new Error("This DV is already marked as assigned.");
+      throw new Error(
+        "This DV is already marked as assigned."
+      );
     }
 
     if (currentStatus === "cancelled") {
-      throw new Error("A cancelled DV cannot be assigned a check.");
+      throw new Error(
+        "A cancelled DV cannot be assigned a check."
+      );
     }
 
     // =========================================================
-    // 5. CHECK EXISTING ASSIGNMENT
+    // 7. CHECK EXISTING ASSIGNMENT
     // =========================================================
     const existingAssignment = await client.query(
       `
@@ -126,11 +185,13 @@ export async function POST(request: Request) {
     );
 
     if (existingAssignment.rows.length > 0) {
-      throw new Error("This DV already has an assigned check.");
+      throw new Error(
+        "This DV already has an assigned check."
+      );
     }
 
     // =========================================================
-    // 6. LOCK AND FETCH CHECK BOOKLET
+    // 8. LOCK AND FETCH CHECK BOOKLET
     // =========================================================
     const bookletResult = await client.query(
       `
@@ -150,13 +211,15 @@ export async function POST(request: Request) {
     );
 
     if (bookletResult.rows.length === 0) {
-      throw new Error("Registered check booklet not found.");
+      throw new Error(
+        "Registered check booklet not found."
+      );
     }
 
     const booklet = bookletResult.rows[0];
 
     // =========================================================
-    // 7. VALIDATE BANK ACCOUNT
+    // 9. VALIDATE BANK ACCOUNT
     // =========================================================
     if (
       String(booklet.bank_account_id) !==
@@ -168,28 +231,41 @@ export async function POST(request: Request) {
     }
 
     // =========================================================
-    // 8. VALIDATE REMAINING CHECKS
+    // 10. VALIDATE REMAINING CHECKS
     // =========================================================
     if (Number(booklet.remaining_checks) <= 0) {
-      throw new Error("This check booklet has no remaining checks.");
+      throw new Error(
+        "This check booklet has no remaining checks."
+      );
     }
 
     if (!booklet.current_check_no) {
-      throw new Error("No current check number is registered.");
+      throw new Error(
+        "No current check number is registered."
+      );
     }
 
     // =========================================================
-    // 9. VALIDATE CHECK NUMBERS
+    // 11. VALIDATE CHECK NUMBERS
     // =========================================================
-    const checkNumber = String(booklet.current_check_no).trim();
-    const endingCheckNumber = String(booklet.ending_check_no).trim();
+    const checkNumber = String(
+      booklet.current_check_no
+    ).trim();
+
+    const endingCheckNumber = String(
+      booklet.ending_check_no
+    ).trim();
 
     if (!/^\d+$/.test(checkNumber)) {
-      throw new Error("The current check number must be numeric.");
+      throw new Error(
+        "The current check number must be numeric."
+      );
     }
 
     if (!/^\d+$/.test(endingCheckNumber)) {
-      throw new Error("The ending check number must be numeric.");
+      throw new Error(
+        "The ending check number must be numeric."
+      );
     }
 
     const currentCheckBigInt = BigInt(checkNumber);
@@ -202,7 +278,7 @@ export async function POST(request: Request) {
     }
 
     // =========================================================
-    // 10. CHECK FOR DUPLICATE CHECK ASSIGNMENT
+    // 12. CHECK FOR DUPLICATE CHECK ASSIGNMENT
     // =========================================================
     const duplicateCheck = await client.query(
       `
@@ -221,7 +297,7 @@ export async function POST(request: Request) {
     }
 
     // =========================================================
-    // 11. FETCH TWO ACTIVE SIGNATORIES
+    // 13. FETCH TWO ACTIVE SIGNATORIES
     // =========================================================
     const signatoriesResult = await client.query(
       `
@@ -243,7 +319,7 @@ export async function POST(request: Request) {
     const signatory2Id = signatoriesResult.rows[1].id;
 
     // =========================================================
-    // 12. COMPUTE NEXT CHECK NUMBER
+    // 14. COMPUTE NEXT CHECK NUMBER
     // =========================================================
     const nextBigInt = currentCheckBigInt + BigInt(1);
 
@@ -260,7 +336,7 @@ export async function POST(request: Request) {
       : null;
 
     // =========================================================
-    // 13. UPDATE BOOKLET COUNTERS
+    // 15. UPDATE BOOKLET COUNTERS
     // =========================================================
     const newIssuedChecks =
       Number(booklet.issued_checks || 0) + 1;
@@ -269,7 +345,8 @@ export async function POST(request: Request) {
       Number(booklet.remaining_checks || 0) - 1;
 
     // =========================================================
-    // 14. INSERT CHECK ASSIGNMENT
+    // 16. INSERT CHECK ASSIGNMENT
+    // IMPORTANT: USE NET AMOUNT, NOT GRAND TOTAL
     // =========================================================
     const assignmentResult = await client.query(
       `
@@ -304,7 +381,10 @@ export async function POST(request: Request) {
         booklet_registration_id,
         checkNumber,
         check_date,
-        dv.grand_total,
+
+        // THIS IS THE IMPORTANT FIX
+        dv.net_amount,
+
         userId,
         remarks || null,
         signatory1Id,
@@ -315,7 +395,7 @@ export async function POST(request: Request) {
     const checkAssignId = assignmentResult.rows[0].id;
 
     // =========================================================
-    // 15. UPDATE DV STATUS
+    // 17. UPDATE DV STATUS
     // =========================================================
     await client.query(
       `
@@ -329,7 +409,7 @@ export async function POST(request: Request) {
     );
 
     // =========================================================
-    // 16. UPDATE CHECK BOOKLET
+    // 18. UPDATE CHECK BOOKLET
     // =========================================================
     await client.query(
       `
@@ -350,7 +430,7 @@ export async function POST(request: Request) {
     );
 
     // =========================================================
-    // 17. COMMIT
+    // 19. COMMIT
     // =========================================================
     await client.query("COMMIT");
     transactionStarted = false;
@@ -365,7 +445,14 @@ export async function POST(request: Request) {
         status: "assigned",
         check_number: checkNumber,
         check_date,
-        amount: dv.grand_total,
+
+        // Return the actual check amount
+        amount: netAmount,
+
+        grand_total: grandTotal,
+        total_deductions: Number(dv.total_deductions || 0),
+        net_amount: netAmount,
+
         bank_account_id,
         booklet_registration_id,
         assigned_by: userId,
@@ -377,7 +464,7 @@ export async function POST(request: Request) {
       },
     });
   } catch (error) {
-    if (transactionStarted) {
+    if (transactionStarted && client) {
       try {
         await client.query("ROLLBACK");
       } catch (rollbackError) {
@@ -388,7 +475,10 @@ export async function POST(request: Request) {
       }
     }
 
-    console.error("Check assignment API error:", error);
+    console.error(
+      "Check assignment API error:",
+      error
+    );
 
     return NextResponse.json(
       {
@@ -401,6 +491,6 @@ export async function POST(request: Request) {
       { status: 500 }
     );
   } finally {
-    client.release();
+    client?.release();
   }
 }

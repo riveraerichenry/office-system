@@ -16,6 +16,8 @@ export type DVRecord = {
   payee: string;
   particulars: string;
   grand_total: number | string;
+  net_amount: number | string;
+  total_deductions?: number | string;
   status?: string;
 };
 
@@ -105,14 +107,15 @@ export default function AvailableDV({
       {/* Table */}
       <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white">
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[850px] text-sm">
+          <table className="w-full min-w-[1050px] text-sm">
             <thead className="border-b border-gray-200 bg-gray-50">
               <tr className="text-left text-xs font-semibold uppercase tracking-wide text-gray-500">
                 <th className="px-5 py-4">DV Number</th>
                 <th className="px-5 py-4">Date</th>
                 <th className="px-5 py-4">Payee</th>
                 <th className="px-5 py-4">Particulars</th>
-                <th className="px-5 py-4 text-right">Amount</th>
+                <th className="px-5 py-4 text-right">DV Grand Total</th>
+                <th className="px-5 py-4 text-right">Check Amount (Net)</th>
                 <th className="px-5 py-4 text-right">Action</th>
               </tr>
             </thead>
@@ -121,7 +124,7 @@ export default function AvailableDV({
               {loading ? (
                 <tr>
                   <td
-                    colSpan={6}
+                    colSpan={7}
                     className="px-5 py-12 text-center text-gray-500"
                   >
                     Loading available DVs...
@@ -129,7 +132,7 @@ export default function AvailableDV({
                 </tr>
               ) : filteredDVs.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-5 py-12 text-center">
+                  <td colSpan={7} className="px-5 py-12 text-center">
                     <div className="flex flex-col items-center gap-2 text-gray-400">
                       <FileText className="h-8 w-8" />
 
@@ -167,8 +170,12 @@ export default function AvailableDV({
                       </p>
                     </td>
 
-                    <td className="px-5 py-4 text-right font-semibold tabular-nums text-gray-900">
+                    <td className="px-5 py-4 text-right font-medium tabular-nums text-gray-600">
                       {formatCurrency(dv.grand_total)}
+                    </td>
+
+                    <td className="px-5 py-4 text-right font-bold tabular-nums text-emerald-700">
+                      {formatCurrency(dv.net_amount)}
                     </td>
 
                     <td className="px-5 py-4 text-right">

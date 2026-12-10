@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useState, useEffect } from "react";
@@ -23,6 +24,12 @@ import {
   ChevronRight,
   ClipboardCheck,
   Send,
+  Network,
+  GitBranch,
+  ListTree,
+  ArrowLeftRight,
+  History,
+  BookOpen,
 } from "lucide-react";
 
 const menuGroups = [
@@ -128,6 +135,46 @@ const menuGroups = [
       },
     ],
   },
+  {
+    title: "SOE MANAGEMENT",
+    items: [
+      {
+        label: "Sectors",
+        href: "/budget/soe/management/sectors",
+        icon: Network,
+      },
+      {
+        label: "Functions",
+        href: "/budget/soe/management/functions",
+        icon: GitBranch,
+      },
+      {
+        label: "Reporting Lines",
+        href: "/budget/soe/management/reporting-lines",
+        icon: ListTree,
+      },
+      {
+        label: "Deduction Mappings",
+        href: "/budget/soe/management/deduction-mappings",
+        icon: ArrowLeftRight,
+      },
+      {
+        label: "Account Mappings",
+        href: "/budget/soe/management/account-mappings",
+        icon: BookOpen,
+      },
+      {
+        label: "SOE Ledger",
+        href: "/budget/soe/management/ledger",
+        icon: FileBarChart,
+      },
+      {
+        label: "Audit History",
+        href: "/budget/soe/management/audit-history",
+        icon: History,
+      },
+    ],
+  },
 ];
 
 const settingsItems = [
@@ -180,7 +227,6 @@ export default function BudgetSidebar({
 
   return (
     <div className="flex min-h-screen bg-[#F5F7F9]">
-
       {/* MOBILE OVERLAY */}
       {mobileOpen && (
         <div
@@ -204,7 +250,6 @@ export default function BudgetSidebar({
           }
         `}
       >
-
         {/* BRAND */}
         <div className="flex h-[68px] items-center justify-between border-b border-[#DCE3E9] px-4">
           <div className="flex items-center gap-3 overflow-hidden">
@@ -237,11 +282,9 @@ export default function BudgetSidebar({
 
         {/* NAVIGATION */}
         <nav className="flex-1 overflow-y-auto px-3 py-4">
-
           {/* MAIN MENU GROUPS */}
           {menuGroups.map((group) => (
             <div key={group.title} className="mb-5">
-
               {!collapsed && (
                 <p className="mb-2 px-3 text-[10px] font-bold tracking-wider text-slate-400">
                   {group.title}
@@ -249,19 +292,19 @@ export default function BudgetSidebar({
               )}
 
               <div className="space-y-1">
-
                 {group.items.map((item) => {
                   const Icon = item.icon;
 
                   // CHECK ISSUANCE WITH SUBMENU
                   if ("children" in item && item.children) {
                     const parentActive = item.children.some(
-                      (child) => pathname === child.href
+                      (child) =>
+                        pathname === child.href ||
+                        pathname.startsWith(child.href + "/")
                     );
 
                     return (
                       <div key={item.href}>
-
                         {/* PARENT MENU */}
                         <button
                           type="button"
@@ -272,14 +315,10 @@ export default function BudgetSidebar({
                               return;
                             }
 
-                            setCheckIssuanceOpen(
-                              !checkIssuanceOpen
-                            );
+                            setCheckIssuanceOpen(!checkIssuanceOpen);
                           }}
                           title={
-                            collapsed
-                              ? item.label
-                              : undefined
+                            collapsed ? item.label : undefined
                           }
                           className={`
                             flex min-h-[39px] w-full items-center gap-3 rounded-md
@@ -318,11 +357,12 @@ export default function BudgetSidebar({
                         {/* SUBMENU */}
                         {!collapsed && checkIssuanceOpen && (
                           <div className="ml-[22px] mt-1 space-y-1 border-l border-[#DCE3E9] pl-3">
-
                             {item.children.map((child) => {
                               const ChildIcon = child.icon;
+
                               const childActive =
-                                pathname === child.href;
+                                pathname === child.href ||
+                                pathname.startsWith(child.href + "/");
 
                               return (
                                 <Link
@@ -392,7 +432,6 @@ export default function BudgetSidebar({
 
           {/* SETTINGS */}
           <div className="mb-5">
-
             {!collapsed && (
               <p className="mb-2 px-3 text-[10px] font-bold tracking-wider text-slate-400">
                 SETTINGS
@@ -480,11 +519,9 @@ export default function BudgetSidebar({
 
       {/* MAIN CONTENT */}
       <div className="flex min-w-0 flex-1 flex-col">
-
         {/* TOP HEADER */}
         <header className="sticky top-0 z-30 flex h-[68px] items-center justify-between border-b border-[#DCE3E9] bg-white px-4 md:px-6">
           <div className="flex items-center gap-3">
-
             <button
               type="button"
               onClick={() => setMobileOpen(true)}

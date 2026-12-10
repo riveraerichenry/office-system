@@ -10,6 +10,8 @@ import DVDetailsModal, {
   type DVDetailRecord,
 } from "../components/disbursement-vouchers/DVDetailsModal";
 
+import TrustRemittanceModal from "../components/disbursement-vouchers/TrustRemittanceModal";
+
 import CheckAssignModal from "../components/check-issuance/CheckAssignModal";
 import type { DVRecord as CheckDVRecord } from "../components/check-issuance/AvailableDV";
 
@@ -27,10 +29,6 @@ const AVAILABLE_OBR_API =
 const BANK_ACCOUNTS_API =
   "/budget/api/check-issuance/bank-accounts";
 
-// ============================================================
-// TYPES
-// ============================================================
-
 type BankAccount = {
   id: string;
   account_number: string;
@@ -46,7 +44,8 @@ type CheckDV = CheckDVRecord & {
   created_at?: string;
   updated_at?: string;
   status?: string;
-
+  net_amount?: number | string;
+  total_deductions?: number | string;
   obrs?: {
     id: string;
     obr_no: string;
@@ -58,10 +57,6 @@ type CheckDV = CheckDVRecord & {
   }[];
 };
 
-// ============================================================
-// NORMALIZE API RESPONSE
-// ============================================================
-
 function getArrayResponse(json: any): any[] {
   if (Array.isArray(json)) return json;
   if (Array.isArray(json?.data)) return json.data;
@@ -70,56 +65,29 @@ function getArrayResponse(json: any): any[] {
   if (Array.isArray(json?.bank_accounts)) {
     return json.bank_accounts;
   }
-
   return [];
 }
-
-// ============================================================
-// NORMALIZE OBR RECORD
-// ============================================================
 
 function normalizeOBR(row: any): OBRRecord {
   return {
     ...row,
-
     id: String(row.id ?? ""),
-
-    obr_number: String(
-      row.obr_number ?? row.obr_no ?? ""
-    ),
-
+    obr_number: String(row.obr_number ?? row.obr_no ?? ""),
     office_name:
-      row.office_name ??
-      row.office?.office_name ??
-      "",
-
+      row.office_name ?? row.office?.office_name ?? "",
     sub_office_name:
       row.sub_office_name ??
       row.sub_office?.sub_office_name ??
       "",
-
     category_code:
-      row.category_code ??
-      row.category?.category_code ??
-      "",
-
+      row.category_code ?? row.category?.category_code ?? "",
     category_name:
-      row.category_name ??
-      row.category?.category_name ??
-      "",
-
+      row.category_name ?? row.category?.category_name ?? "",
     account_code:
-      row.account_code ??
-      row.account?.account_code ??
-      "",
-
+      row.account_code ?? row.account?.account_code ?? "",
     account_name:
-      row.account_name ??
-      row.account?.account_name ??
-      "",
-
+      row.account_name ?? row.account?.account_name ?? "",
     particulars: row.particulars ?? "",
-
     obligation_amount:
       row.obligation_amount ??
       row.total_allocation ??
@@ -128,37 +96,18 @@ function normalizeOBR(row: any): OBRRecord {
   };
 }
 
-// ============================================================
-// NORMALIZE BANK ACCOUNT
-// ============================================================
-
-function normalizeBankAccount(
-  account: any
-): BankAccount {
+function normalizeBankAccount(account: any): BankAccount {
   return {
     id: String(account.id ?? ""),
-
-    account_number: String(
-      account.account_number ?? ""
-    ),
-
-    account_code:
-      account.account_code ?? "",
-
+    account_number: String(account.account_number ?? ""),
+    account_code: account.account_code ?? "",
     account_name:
-      account.account_name ??
-      account.name ??
-      "",
-
+      account.account_name ?? account.name ?? "",
     bank_id: account.bank_id,
     fund_source_id: account.fund_source_id,
     deposit_label: account.deposit_label,
   };
 }
-
-// ============================================================
-// NORMALIZE DV FOR CHECK ASSIGNMENT
-// ============================================================
 
 function normalizeDVForCheck(
   detail: DVDetailRecord
@@ -169,41 +118,16 @@ function normalizeDVForCheck(
 
   const obrs = items.map((item: any) => ({
     id: String(item.id ?? ""),
-
-    obr_no: String(
-      item.obr_no ??
-        item.obr_number ??
-        ""
-    ),
-
+    obr_no: String(item.obr_no ?? item.obr_number ?? ""),
     obr_date: item.obr_date ?? "",
-
-    amount:
-      item.amount ??
-      item.obligation_amount ??
-      0,
-
-    particulars:
-      item.particulars ?? "",
-
-    payee:
-      item.payee ?? detail.payee ?? "",
-
-    status:
-      item.status ?? "",
+    amount: item.amount ?? item.obligation_amount ?? 0,
+    particulars: item.particulars ?? "",
+    payee: item.payee ?? detail.payee ?? "",
+    status: item.status ?? "",
   }));
 
-  /*
-   * This adapter maps the DV detail response into the
-   * DVRecord shape expected by CheckAssignModal.
-   *
-   * The cast is isolated here because the source DV
-   * details and the Check Assign module use different
-   * TypeScript types for their data structures.
-   */
   return {
     ...detail,
-
     id: String(detail.id ?? ""),
     dv_no: String(detail.dv_no ?? ""),
     dv_date: detail.dv_date ?? "",
@@ -211,15 +135,12 @@ function normalizeDVForCheck(
     payor: detail.payor ?? "",
     particulars: detail.particulars ?? "",
     grand_total: Number(detail.grand_total ?? 0),
+    net_amount: Number(detail.net_amount ?? 0),
+    total_deductions: Number(detail.total_deductions ?? 0),
     status: detail.status ?? "",
-
     obrs,
   } as CheckDV;
 }
-
-// ============================================================
-// FETCH WITH TIMEOUT
-// ============================================================
 
 async function fetchWithTimeout(
   url: string,
@@ -253,10 +174,6 @@ async function fetchWithTimeout(
   }
 }
 
-// ============================================================
-// PAGE
-// ============================================================
-
 export default function DisbursementVouchersPage() {
   const [rows, setRows] = useState<DVRecord[]>([]);
   const [obrs, setObrs] = useState<OBRRecord[]>([]);
@@ -265,12 +182,8 @@ export default function DisbursementVouchersPage() {
     useState<BankAccount[]>([]);
 
   const [loading, setLoading] = useState(true);
-  const [loadingObrs, setLoadingObrs] =
-    useState(false);
-
-  const [loadingDetails, setLoadingDetails] =
-    useState(false);
-
+  const [loadingObrs, setLoadingObrs] = useState(false);
+  const [loadingDetails, setLoadingDetails] = useState(false);
   const [loadingBankAccounts, setLoadingBankAccounts] =
     useState(false);
 
@@ -285,6 +198,9 @@ export default function DisbursementVouchersPage() {
   const [checkModalOpen, setCheckModalOpen] =
     useState(false);
 
+  const [remittanceOpen, setRemittanceOpen] =
+    useState(false);
+
   // ============================================================
   // FETCH DV LIST
   // ============================================================
@@ -293,13 +209,10 @@ export default function DisbursementVouchersPage() {
     setLoading(true);
 
     try {
-      const res = await fetchWithTimeout(
-        API,
-        {
-          method: "GET",
-          cache: "no-store",
-        }
-      );
+      const res = await fetchWithTimeout(API, {
+        method: "GET",
+        cache: "no-store",
+      });
 
       const json = await res.json();
 
@@ -378,9 +291,7 @@ export default function DisbursementVouchersPage() {
   // ============================================================
 
   const fetchDVDetails = useCallback(
-    async (
-      dvId: string
-    ): Promise<DVDetailRecord> => {
+    async (dvId: string): Promise<DVDetailRecord> => {
       const res = await fetchWithTimeout(
         `${API}?id=${encodeURIComponent(dvId)}`,
         {
@@ -401,16 +312,17 @@ export default function DisbursementVouchersPage() {
 
       const detail = json.data;
 
-      if (
-        !detail ||
-        !Array.isArray(detail.items)
-      ) {
-        throw new Error(
-          "The server did not return the attached OBR records."
-        );
+      if (!detail || typeof detail !== "object") {
+        throw new Error("The server did not return voucher details.");
       }
 
-      return detail as DVDetailRecord;
+      // Trust-remittance DVs do not have OBR items. Normalize them to an
+      // empty array so the existing details/check-assignment components
+      // can safely consume the same detail shape.
+      return {
+        ...detail,
+        items: Array.isArray(detail.items) ? detail.items : [],
+      } as DVDetailRecord;
     },
     []
   );
@@ -424,10 +336,7 @@ export default function DisbursementVouchersPage() {
     setSelectedDV(null);
 
     try {
-      const detail = await fetchDVDetails(
-        row.id
-      );
-
+      const detail = await fetchDVDetails(row.id);
       setSelectedDV(detail);
     } catch (error) {
       await Swal.fire({
@@ -445,7 +354,6 @@ export default function DisbursementVouchersPage() {
 
   // ============================================================
   // FETCH BANK ACCOUNTS
-  // Uses the existing Check Assign module API.
   // ============================================================
 
   const fetchBankAccounts = useCallback(
@@ -477,7 +385,6 @@ export default function DisbursementVouchersPage() {
           .filter((account) => account.id);
 
         setBankAccounts(accounts);
-
         return accounts;
       } finally {
         setLoadingBankAccounts(false);
@@ -488,7 +395,6 @@ export default function DisbursementVouchersPage() {
 
   // ============================================================
   // ISSUE CHECK
-  // Triggered from DVDetailsModal.
   // ============================================================
 
   const handleIssueCheck = async (
@@ -508,20 +414,15 @@ export default function DisbursementVouchersPage() {
           text:
             "No registered bank accounts are available for check assignment.",
         });
-
         return;
       }
 
-      const normalizedDV =
-        normalizeDVForCheck(detail);
+      const normalizedDV = normalizeDVForCheck(detail);
 
       setCheckDV(normalizedDV);
       setCheckModalOpen(true);
     } catch (error) {
-      console.error(
-        "Open check assignment error:",
-        error
-      );
+      console.error("Open check assignment error:", error);
 
       await Swal.fire({
         icon: "error",
@@ -547,30 +448,21 @@ export default function DisbursementVouchersPage() {
   // CHECK ASSIGNMENT SUCCESS
   // ============================================================
 
-  const handleAssignmentSuccess =
-    async () => {
-      setCheckModalOpen(false);
-      setCheckDV(null);
+  const handleAssignmentSuccess = async () => {
+    setCheckModalOpen(false);
+    setCheckDV(null);
 
-      // Refresh DV list so the status reflects assignment.
-      await fetchRows();
+    await fetchRows();
 
-      // Refresh the currently opened DV details.
-      if (selectedDV?.id) {
-        try {
-          const detail = await fetchDVDetails(
-            selectedDV.id
-          );
-
-          setSelectedDV(detail);
-        } catch (error) {
-          console.error(
-            "Refresh DV details error:",
-            error
-          );
-        }
+    if (selectedDV?.id) {
+      try {
+        const detail = await fetchDVDetails(selectedDV.id);
+        setSelectedDV(detail);
+      } catch (error) {
+        console.error("Refresh DV details error:", error);
       }
-    };
+    }
+  };
 
   // ============================================================
   // INITIAL LOAD
@@ -581,12 +473,10 @@ export default function DisbursementVouchersPage() {
   }, [fetchRows]);
 
   // ============================================================
-  // CREATE DV
+  // CREATE REGULAR DV
   // ============================================================
 
-  const createDV = async (
-    data: DVFormData
-  ) => {
+  const createDV = async (data: DVFormData) => {
     const res = await fetchWithTimeout(
       API,
       {
@@ -603,14 +493,11 @@ export default function DisbursementVouchersPage() {
 
     if (!res.ok || !json.success) {
       throw new Error(
-        json.message ||
-          json.error ||
-          "Unable to save DV."
+        json.message || json.error || "Unable to save DV."
       );
     }
 
     setOpen(false);
-
     await fetchRows();
 
     await Swal.fire({
@@ -624,7 +511,7 @@ export default function DisbursementVouchersPage() {
   };
 
   // ============================================================
-  // OPEN CREATE MODAL
+  // OPEN REGULAR DV MODAL
   // ============================================================
 
   const openCreate = async () => {
@@ -643,6 +530,15 @@ export default function DisbursementVouchersPage() {
   };
 
   // ============================================================
+  // REMITTANCE CREATED
+  // ============================================================
+
+  const handleRemittanceSuccess = async () => {
+    setRemittanceOpen(false);
+    await fetchRows();
+  };
+
+  // ============================================================
   // UI
   // ============================================================
 
@@ -652,11 +548,12 @@ export default function DisbursementVouchersPage() {
         rows={rows}
         loading={loading}
         onCreate={() => void openCreate()}
+        onCreateRemittance={() => setRemittanceOpen(true)}
         onRefresh={() => void fetchRows()}
         onView={(row) => void viewDV(row)}
       />
 
-      {/* CREATE DV */}
+      {/* REGULAR DV MODAL */}
 
       {open && (
         <DVFormModal
@@ -665,6 +562,14 @@ export default function DisbursementVouchersPage() {
           onSave={createDV}
         />
       )}
+
+      {/* TRUST LIABILITY REMITTANCE */}
+
+      <TrustRemittanceModal
+        open={remittanceOpen}
+        onClose={() => setRemittanceOpen(false)}
+        onSuccess={handleRemittanceSuccess}
+      />
 
       {/* VIEW DV DETAILS */}
 

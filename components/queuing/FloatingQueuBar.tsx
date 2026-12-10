@@ -48,9 +48,9 @@ export default function FloatingQueueBar() {
 
   const floatingRef = useRef<HTMLDivElement>(null);
 
-  /* =========================================================
+  /* ============================================================
      INITIAL POSITION: TOP-CENTER
-  ========================================================= */
+  ============================================================ */
 
   useEffect(() => {
     const updatePosition = () => {
@@ -74,21 +74,41 @@ export default function FloatingQueueBar() {
     };
   }, [minimized]);
 
-  /* =========================================================
+  /* ============================================================
      LOAD CURRENT QUEUE
-     SEQUENTIAL POLLING
-  ========================================================= */
+     OPTIMIZED SEQUENTIAL POLLING
+  ============================================================ */
 
   useEffect(() => {
     let mounted = true;
+
     let timer: ReturnType<typeof setTimeout> | undefined;
 
+    let controller: AbortController | null = null;
+
+    let inFlight = false;
+
+    const POLLING_INTERVAL = 10000;
+
+    // Use document.hidden to avoid visibilityState type issues
+    const isTabVisible = () => !document.hidden;
+
     const loadCurrent = async () => {
-      if (!mounted) return;
+      if (!mounted || inFlight) return;
+
+      // Don't poll when browser tab is inactive
+      if (!isTabVisible()) return;
+
+      inFlight = true;
+
+      const requestController = new AbortController();
+
+      controller = requestController;
 
       try {
         const response = await fetch("/api/queue/my-current", {
           cache: "no-store",
+          signal: requestController.signal,
         });
 
         if (!mounted) return;
@@ -108,23 +128,61 @@ export default function FloatingQueueBar() {
           setCurrent(result.current ?? null);
         }
       } catch (error) {
-        if (mounted) {
-          if (
-            error instanceof Error &&
-            error.name !== "AbortError"
-          ) {
-            console.debug(
-              "Current queue fetch temporarily unavailable."
-            );
-          }
+        if (
+          error instanceof Error &&
+          error.name !== "AbortError"
+        ) {
+          console.warn(
+            "Current queue temporarily unavailable."
+          );
         }
       } finally {
-        if (mounted) {
-          timer = setTimeout(loadCurrent, 3000);
+        if (controller === requestController) {
+          controller = null;
+        }
+
+        inFlight = false;
+
+        // Schedule next request only when tab is visible
+        if (mounted && isTabVisible()) {
+          timer = setTimeout(
+            loadCurrent,
+            POLLING_INTERVAL
+          );
         }
       }
     };
 
+    /* ==========================================================
+       BROWSER VISIBILITY
+    ========================================================== */
+
+    const handleVisibilityChange = () => {
+      if (!isTabVisible()) {
+        if (timer) {
+          clearTimeout(timer);
+          timer = undefined;
+        }
+
+        // Cancel ongoing request
+        controller?.abort();
+      } else {
+        if (timer) {
+          clearTimeout(timer);
+          timer = undefined;
+        }
+
+        // Immediately refresh when tab becomes visible
+        loadCurrent();
+      }
+    };
+
+    document.addEventListener(
+      "visibilitychange",
+      handleVisibilityChange
+    );
+
+    // Initial request
     loadCurrent();
 
     return () => {
@@ -133,12 +191,19 @@ export default function FloatingQueueBar() {
       if (timer) {
         clearTimeout(timer);
       }
+
+      controller?.abort();
+
+      document.removeEventListener(
+        "visibilitychange",
+        handleVisibilityChange
+      );
     };
   }, []);
 
-  /* =========================================================
+  /* ============================================================
      DRAG HANDLING
-  ========================================================= */
+  ============================================================ */
 
   useEffect(() => {
     const handleMove = (e: MouseEvent | TouchEvent) => {
@@ -206,9 +271,9 @@ export default function FloatingQueueBar() {
     };
   }, []);
 
-  /* =========================================================
+  /* ============================================================
      START DRAG
-  ========================================================= */
+  ============================================================ */
 
   const startDrag = (
     e: React.MouseEvent | React.TouchEvent
@@ -234,9 +299,9 @@ export default function FloatingQueueBar() {
     };
   };
 
-  /* =========================================================
+  /* ============================================================
      QUEUE ACTION
-  ========================================================= */
+  ============================================================ */
 
   const handleQueue = async (
     action: "NEXT" | "RECALL"
@@ -293,9 +358,9 @@ export default function FloatingQueueBar() {
     }
   };
 
-  /* =========================================================
+  /* ============================================================
      MINIMIZED CONTROLLER
-  ========================================================= */
+  ============================================================ */
 
   if (minimized) {
     return (
@@ -369,9 +434,9 @@ export default function FloatingQueueBar() {
     );
   }
 
-  /* =========================================================
+  /* ============================================================
      EXPANDED CONTROLLER
-  ========================================================= */
+  ============================================================ */
 
   return (
     <div

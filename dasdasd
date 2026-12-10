@@ -1,0 +1,91 @@
+[33m7137405[m[33m ([m[1;31morigin/main[m[33m, [m[1;31morigin/HEAD[m[33m, [m[1;32mmain[m[33m)[m Printing Fix
+[33m046e9ff[m FIXEING
+[33m3a58a1f[m rcd fixed again
+[33mb0c9cc8[m trying to clean errors
+[33m310cf37[m crpto fox
+[33m27fbb13[m remittance
+[33m3f2661a[m Fixed voices and names
+[33md2546ed[m Queueing system
+[33m4cd81b1[m asbtractbytsum
+[33m2df15be[m RCD Abstract by fix
+[33m9b3b0b7[m RCD temp fix
+[33mc97e63f[m Fixed deposit
+[33m27e09b7[m date of receipt fixed
+[33me918598[m RPT time and RCD corrected
+[33m89edc53[m Fixing RCD with cancelled
+[33md4ec666[m Fixed Cancelled
+[33m72d6e3b[m Fixed RCD please work
+[33mab251db[m RCD fixed rpt-items
+[33m0e7a9b5[m Fix RCD
+[33m10d8331[m fixed RPT
+[33m7db0d74[m CTC print fix
+[33mdc6bc98[m Fixes with Budget management and RPT fixes
+[33m36015eb[m RPT Fix and Additions for Budget Management
+[33m325ba61[m Date Print Fix
+[33m0e742a5[m RPT abstract by accounts fixed
+[33mc693dc3[m RPT Repair
+[33m937634c[m fix
+[33mc6f3212[m Some Fix
+[33mc3573cf[m Fixing
+[33m63374e3[m Other fixes, too many to mention
+[33m8b6c01b[m Fixing deposit and CTCi
+[33m0435904[m Fixing Abstact date
+[33m179f0ea[m date in accounts in abstract
+[33md8160ab[m tried fixing rpt and date of rcd
+[33m2c04f31[m hope fix for the rcd transactions
+[33m827d2ef[m Deposit and Transaction view at DIPP Fixced?
+[33m92b7fab[m 2 RCD per RPT
+[33m1c3d8a8[m Please work
+[33mf0c8e2e[m RAT list for receipts
+[33m62b0b1a[m Please work rcd cancelled
+[33m123af83[m RCD Cancelled Included
+[33m7063c01[m Fixing RCD
+[33m432486c[m Fixing RPT RCD
+[33m14dfe41[m Try 56 RCD
+[33m93e864d[m Fixed SMI
+[33m54d82fc[m Hope deploy works properly
+[33md9c6930[m SMI Fix
+[33m36a4469[m Fix Remittance and RPT print
+[33m5802327[m RCD check and cash separation
+[33m4b792ef[m Sample Fix for Assessment creation for RPT Bill
+[33mc2c735e[m Still FIXING
+[33m75335df[m still fixing rcd date
+[33m1b74f5b[m RCD Date fixing
+[33m93a029e[m RPT payment record history not fully fixed but okay
+[33m8f69461[m Print of af51 fix
+[33mead16fb[m Another fix try for the CTCI print
+[33m392cdca[m Reverted the CTC Print
+[33m46cee5d[m CTC Print Fix
+[33m9ac30b0[m Fixed CTCI Print
+[33m8dfc6cc[m Logout fixing
+[33mc9b07b0[m logout hopefully fixed
+[33m255cce1[m Fix user page problem
+[33m37d8056[m Fix users page
+[33m417b236[m RPT repairs
+[33m7a92f1a[m Login and CTC of barangay fixed
+[33mc6c4c93[m Added Landing Page and Part of Barangay UI
+[33m8336322[m RCD choosable items
+[33mcd8d442[m Fixed reassignment of AF
+[33m13d4e92[m RCD List Fix
+[33mac6c220[m RCD Accountability
+[33m74a1623[m Fix bottom of RCD
+[33meeab257[m Fixed RCD List
+[33m9693d52[m Fixed Jamezon
+[33m211ec75[m RCD Printing Fixed
+[33m42cc1d5[m Fixed RCD Printing
+[33md9033ec[m RCD fix with the RPT but no print yet
+[33m09228e9[m Edited the RCD, not yet done, in remittance. Next Step make the remittance's post rcd status to still FOR REMITTANCE until the LO change it in remittance Module
+[33md009a36[m Minor Fix in LOR, Added View transactions, Changed the transaction type to AF51, etc.
+[33mc93887a[m Fixed minimal in SMI
+[33mf2b5999[m Fix DIPP Page Format
+[33m2858133[m Fixed All printable in RCD (not sure if all)
+[33m4f39b4a[m AbstractSummary Fixed Print
+[33mb801118[m DailyReceiptFundSource Print Fix
+[33mb65751a[m RCD Daily Receipt by Fund Source Print format
+[33ma86b264[m Temporary Receipt 2 lines for AF51
+[33m4fd7b36[m Fixed remarks for AF51
+[33md1d16c2[m Fixed remarks for AF51
+[33md0d8f46[m CTC Receipt Format Fix
+[33m692758e[m Merge branch 'development'
+[33m7161721[m Added Payment amount and change
+[33mfd1a20f[m Auto Clear Forms
