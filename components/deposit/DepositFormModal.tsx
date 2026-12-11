@@ -130,8 +130,6 @@ const DENOMINATIONS = [
 
   { value: 1, label: "₱1" },
 
-  { value: 0.25, label: "₱0.25" },
-
 ];
 
 const formatPeso = (value: number) =>
@@ -234,6 +232,10 @@ export default function DepositFormModal({
 
   const [quantities, setQuantities] = useState<Record<number, string>>({});
 
+  // Enter centavos as a whole number from 1 to 99 (for example, 50 = ₱0.50).
+  const [centavosValue, setCentavosValue] = useState("");
+  const [centavosQuantity, setCentavosQuantity] = useState("");
+
   const [checks, setChecks] = useState<DepositCheck[]>([]);
 
   const [validationMessage, setValidationMessage] = useState("");
@@ -268,33 +270,31 @@ export default function DepositFormModal({
 
   );
 
-  const cashRows = useMemo(
+  const cashRows = useMemo(() => {
+    const denominationRows = DENOMINATIONS.map((denomination) => {
+      const quantity = Number(quantities[denomination.value] || 0);
 
-    () =>
+      return {
+        ...denomination,
+        quantity,
+        subtotal: denomination.value * quantity,
+      };
+    });
 
-      DENOMINATIONS.map((denomination) => {
+    const cents = Number(centavosValue);
+    const centsQty = Number(centavosQuantity || 0);
 
-        const quantity = Number(
+    if (Number.isInteger(cents) && cents >= 1 && cents <= 99 && centsQty > 0) {
+      denominationRows.push({
+        value: cents / 100,
+        label: `${cents}¢ (₱${(cents / 100).toFixed(2)})`,
+        quantity: centsQty,
+        subtotal: (cents * centsQty) / 100,
+      });
+    }
 
-          quantities[denomination.value] || 0
-
-        );
-
-        return {
-
-          ...denomination,
-
-          quantity,
-
-          subtotal: denomination.value * quantity,
-
-        };
-
-      }),
-
-    [quantities]
-
-  );
+    return denominationRows;
+  }, [quantities, centavosValue, centavosQuantity]);
 
   const totalCash = cashRows.reduce(
 
@@ -701,6 +701,10 @@ export default function DepositFormModal({
     setRemarks("");
 
     setQuantities({});
+
+    setCentavosValue("");
+
+    setCentavosQuantity("");
 
     setChecks([]);
 
@@ -1958,6 +1962,57 @@ export default function DepositFormModal({
                           );
 
                         })}
+
+                        <tr className="bg-amber-50/50 hover:bg-amber-50">
+                          <td className="px-2 py-2 sm:px-3">
+                            <div className="flex flex-col gap-1">
+                              <span className="text-xs font-bold text-amber-800">Centavos</span>
+                              <input
+                                type="number"
+                                min="1"
+                                max="99"
+                                step="1"
+                                inputMode="numeric"
+                                value={centavosValue}
+                                onChange={(e) => {
+                                  const value = e.target.value;
+                                  if (value === "" || /^\d{1,2}$/.test(value)) {
+                                    setCentavosValue(value);
+                                  }
+                                }}
+                                placeholder="1–99"
+                                aria-label="Centavos amount from 1 to 99"
+                                className="w-full min-w-0 rounded-md border border-amber-300 bg-white px-2 py-1.5 text-right text-sm outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-100"
+                              />
+                              <span className="text-[10px] text-gray-500">Enter cents (e.g. 50 = ₱0.50)</span>
+                            </div>
+                          </td>
+                          <td className="px-2 py-1 sm:px-3">
+                            <input
+                              type="number"
+                              min="0"
+                              step="1"
+                              inputMode="numeric"
+                              value={centavosQuantity}
+                              onChange={(e) => {
+                                const value = e.target.value;
+                                if (value === "" || (/^\d+$/.test(value) && Number.isSafeInteger(Number(value)))) {
+                                  setCentavosQuantity(value);
+                                }
+                              }}
+                              placeholder="0"
+                              aria-label="Quantity of entered centavos"
+                              className="w-full min-w-0 rounded-md border border-gray-300 px-2 py-1.5 text-right text-sm outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-100"
+                            />
+                          </td>
+                          <td className="whitespace-nowrap px-2 py-1.5 text-right text-xs font-medium text-gray-900 sm:px-3 sm:text-sm">
+                            {formatPeso(
+                              Number.isInteger(Number(centavosValue)) && Number(centavosValue) >= 1 && Number(centavosValue) <= 99
+                                ? (Number(centavosValue) * Number(centavosQuantity || 0)) / 100
+                                : 0
+                            )}
+                          </td>
+                        </tr>
 
                       </tbody>
 

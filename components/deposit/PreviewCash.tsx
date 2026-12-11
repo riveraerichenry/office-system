@@ -180,7 +180,7 @@ export default function PreviewCash({ deposit }: PreviewCashProps) {
       }
     }
 
-    return STANDARD_DENOMINATIONS.map(
+    const standardRows = STANDARD_DENOMINATIONS.map(
       (denomination) =>
         byDenomination.get(denomination) ?? {
           denomination,
@@ -188,6 +188,20 @@ export default function PreviewCash({ deposit }: PreviewCashProps) {
           subtotal: 0,
         }
     );
+
+    // Keep custom centavos denominations (₱0.01–₱0.99) after the ₱1 row.
+    // This prevents the printed slip from dropping the user-entered cents.
+    const centavosRows = Array.from(byDenomination.entries())
+      .filter(
+        ([denomination]) =>
+          denomination > 0 &&
+          denomination < 1 &&
+          !STANDARD_DENOMINATIONS.includes(denomination)
+      )
+      .sort(([a], [b]) => b - a)
+      .map(([, item]) => item);
+
+    return [...standardRows, ...centavosRows];
   })();
 
   const totalParts = formatAmountParts(deposit.total_cash);
