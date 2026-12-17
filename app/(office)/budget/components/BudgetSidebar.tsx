@@ -139,39 +139,46 @@ const menuGroups = [
     title: "SOE MANAGEMENT",
     items: [
       {
-        label: "Sectors",
-        href: "/budget/soe/management/sectors",
-        icon: Network,
-      },
-      {
-        label: "Functions",
-        href: "/budget/soe/management/functions",
-        icon: GitBranch,
-      },
-      {
-        label: "Reporting Lines",
-        href: "/budget/soe/management/reporting-lines",
-        icon: ListTree,
-      },
-      {
-        label: "Deduction Mappings",
-        href: "/budget/soe/management/deduction-mappings",
-        icon: ArrowLeftRight,
-      },
-      {
-        label: "Account Mappings",
-        href: "/budget/soe/management/account-mappings",
-        icon: BookOpen,
-      },
-      {
-        label: "SOE Ledger",
-        href: "/budget/soe/management/ledger",
+        label: "SOE Management",
+        href: "/budget/soe/management",
         icon: FileBarChart,
-      },
-      {
-        label: "Audit History",
-        href: "/budget/soe/management/audit-history",
-        icon: History,
+        children: [
+          {
+            label: "Sectors",
+            href: "/budget/soe/management/sectors",
+            icon: Network,
+          },
+          {
+            label: "Functions",
+            href: "/budget/soe/management/functions",
+            icon: GitBranch,
+          },
+          {
+            label: "Reporting Lines",
+            href: "/budget/soe/management/reporting-lines",
+            icon: ListTree,
+          },
+          {
+            label: "Deduction Mappings",
+            href: "/budget/soe/management/deduction-mappings",
+            icon: ArrowLeftRight,
+          },
+          {
+            label: "Account Mappings",
+            href: "/budget/soe/management/account-mappings",
+            icon: BookOpen,
+          },
+          {
+            label: "SOE Ledger",
+            href: "/budget/soe/management/ledger",
+            icon: FileBarChart,
+          },
+          {
+            label: "Audit History",
+            href: "/budget/soe/management/audit-history",
+            icon: History,
+          },
+        ],
       },
     ],
   },
@@ -201,17 +208,31 @@ export default function BudgetSidebar({
 
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [checkIssuanceOpen, setCheckIssuanceOpen] = useState(false);
+
+  const [checkIssuanceOpen, setCheckIssuanceOpen] =
+    useState(false);
+
+  const [soeManagementOpen, setSoeManagementOpen] =
+    useState(false);
 
   const isCheckIssuancePath = pathname.startsWith(
     "/budget/check-issuance"
   );
 
+  const isSoeManagementPath = pathname.startsWith(
+    "/budget/soe/management"
+  );
+
+  // Automatically expand dropdown based on current page
   useEffect(() => {
     if (isCheckIssuancePath) {
       setCheckIssuanceOpen(true);
     }
-  }, [isCheckIssuancePath]);
+
+    if (isSoeManagementPath) {
+      setSoeManagementOpen(true);
+    }
+  }, [isCheckIssuancePath, isSoeManagementPath]);
 
   const isActive = (href: string) => {
     if (href === "/budget") {
@@ -227,6 +248,7 @@ export default function BudgetSidebar({
 
   return (
     <div className="flex min-h-screen bg-[#F5F7F9]">
+
       {/* MOBILE OVERLAY */}
       {mobileOpen && (
         <div
@@ -250,6 +272,7 @@ export default function BudgetSidebar({
           }
         `}
       >
+
         {/* BRAND */}
         <div className="flex h-[68px] items-center justify-between border-b border-[#DCE3E9] px-4">
           <div className="flex items-center gap-3 overflow-hidden">
@@ -282,9 +305,11 @@ export default function BudgetSidebar({
 
         {/* NAVIGATION */}
         <nav className="flex-1 overflow-y-auto px-3 py-4">
+
           {/* MAIN MENU GROUPS */}
           {menuGroups.map((group) => (
             <div key={group.title} className="mb-5">
+
               {!collapsed && (
                 <p className="mb-2 px-3 text-[10px] font-bold tracking-wider text-slate-400">
                   {group.title}
@@ -292,31 +317,53 @@ export default function BudgetSidebar({
               )}
 
               <div className="space-y-1">
+
                 {group.items.map((item) => {
                   const Icon = item.icon;
 
-                  // CHECK ISSUANCE WITH SUBMENU
+                  // DROPDOWN MENU ITEMS
                   if ("children" in item && item.children) {
+
                     const parentActive = item.children.some(
                       (child) =>
                         pathname === child.href ||
                         pathname.startsWith(child.href + "/")
                     );
 
+                    const isSoeManagement =
+                      item.href === "/budget/soe/management";
+
+                    const isOpen = isSoeManagement
+                      ? soeManagementOpen
+                      : checkIssuanceOpen;
+
+                    const toggleOpen = () => {
+                      if (collapsed) {
+                        setCollapsed(false);
+
+                        if (isSoeManagement) {
+                          setSoeManagementOpen(true);
+                        } else {
+                          setCheckIssuanceOpen(true);
+                        }
+
+                        return;
+                      }
+
+                      if (isSoeManagement) {
+                        setSoeManagementOpen(!soeManagementOpen);
+                      } else {
+                        setCheckIssuanceOpen(!checkIssuanceOpen);
+                      }
+                    };
+
                     return (
                       <div key={item.href}>
+
                         {/* PARENT MENU */}
                         <button
                           type="button"
-                          onClick={() => {
-                            if (collapsed) {
-                              setCollapsed(false);
-                              setCheckIssuanceOpen(true);
-                              return;
-                            }
-
-                            setCheckIssuanceOpen(!checkIssuanceOpen);
-                          }}
+                          onClick={toggleOpen}
                           title={
                             collapsed ? item.label : undefined
                           }
@@ -339,7 +386,7 @@ export default function BudgetSidebar({
                                 {item.label}
                               </span>
 
-                              {checkIssuanceOpen ? (
+                              {isOpen ? (
                                 <ChevronDown
                                   size={15}
                                   className="shrink-0"
@@ -355,8 +402,9 @@ export default function BudgetSidebar({
                         </button>
 
                         {/* SUBMENU */}
-                        {!collapsed && checkIssuanceOpen && (
+                        {!collapsed && isOpen && (
                           <div className="ml-[22px] mt-1 space-y-1 border-l border-[#DCE3E9] pl-3">
+
                             {item.children.map((child) => {
                               const ChildIcon = child.icon;
 
@@ -390,8 +438,10 @@ export default function BudgetSidebar({
                                 </Link>
                               );
                             })}
+
                           </div>
                         )}
+
                       </div>
                     );
                   }
@@ -426,12 +476,14 @@ export default function BudgetSidebar({
                     </Link>
                   );
                 })}
+
               </div>
             </div>
           ))}
 
           {/* SETTINGS */}
           <div className="mb-5">
+
             {!collapsed && (
               <p className="mb-2 px-3 text-[10px] font-bold tracking-wider text-slate-400">
                 SETTINGS
@@ -439,6 +491,7 @@ export default function BudgetSidebar({
             )}
 
             <div className="space-y-1">
+
               {settingsItems.map((item) => {
                 const Icon = item.icon;
                 const active = isActive(item.href);
@@ -470,8 +523,10 @@ export default function BudgetSidebar({
                   </Link>
                 );
               })}
+
             </div>
           </div>
+
         </nav>
 
         {/* FOOTER */}
@@ -515,12 +570,15 @@ export default function BudgetSidebar({
             <PanelLeftClose size={18} />
           )}
         </button>
+
       </aside>
 
       {/* MAIN CONTENT */}
       <div className="flex min-w-0 flex-1 flex-col">
+
         {/* TOP HEADER */}
         <header className="sticky top-0 z-30 flex h-[68px] items-center justify-between border-b border-[#DCE3E9] bg-white px-4 md:px-6">
+
           <div className="flex items-center gap-3">
             <button
               type="button"
@@ -551,12 +609,14 @@ export default function BudgetSidebar({
               AD
             </div>
           </div>
+
         </header>
 
         {/* PAGE CONTENT */}
         <main className="min-w-0 flex-1">
           {children}
         </main>
+
       </div>
     </div>
   );

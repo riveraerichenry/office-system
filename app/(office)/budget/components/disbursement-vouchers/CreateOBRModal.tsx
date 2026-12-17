@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
@@ -183,7 +184,6 @@ export default function CreateOBRModal({
 
   // ==========================================================
   // AUTO-GENERATED PARTICULARS
-  // OFFICE + SUB-OFFICE + CATEGORY + ACCOUNT
   // ==========================================================
 
   const generatedParticulars = [
@@ -286,18 +286,20 @@ export default function CreateOBRModal({
     } finally {
       setSaving(false);
     }
-  } // <-- CORRECTLY CLOSES handleSubmit
+  }
 
   // ==========================================================
   // UI
   // ==========================================================
 
   return (
-    <div className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/40 p-2 backdrop-blur-[2px] sm:p-4">
-      <div className="flex max-h-[95vh] w-full max-w-3xl flex-col overflow-hidden rounded-md border border-slate-200 bg-[#F8FAFC] shadow-2xl">
+    <div className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/50 p-3 backdrop-blur-[2px] sm:p-5">
+
+      {/* LANDSCAPE MODAL */}
+      <div className="flex max-h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-lg border border-slate-200 bg-[#F8FAFC] shadow-2xl">
 
         {/* HEADER */}
-        <header className="flex shrink-0 items-center justify-between border-b border-[#C7D8E3] bg-[#D6E5EF] px-4 py-3 sm:px-6">
+        <header className="flex shrink-0 items-center justify-between border-b border-[#C7D8E3] bg-[#D6E5EF] px-5 py-3 sm:px-7">
           <div>
             <h2 className="text-sm font-semibold text-slate-800">
               Create Standalone OBR
@@ -323,13 +325,14 @@ export default function CreateOBRModal({
           onSubmit={handleSubmit}
           className="flex min-h-0 flex-1 flex-col"
         >
-          <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4 sm:p-5">
+          {/* FORM CONTENT */}
+          <div className="min-h-0 flex-1 overflow-y-auto p-5 sm:p-7">
 
             {/* ERROR */}
             {error && (
               <div
                 role="alert"
-                className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700"
+                className="mb-5 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700"
               >
                 {error}
               </div>
@@ -337,329 +340,353 @@ export default function CreateOBRModal({
 
             {/* LOADING */}
             {loadingOptions ? (
-              <div className="flex items-center justify-center gap-2 py-16 text-sm text-slate-500">
+              <div className="flex items-center justify-center gap-2 py-24 text-sm text-slate-500">
                 <Loader2 size={18} className="animate-spin" />
                 Loading offices, categories and accounts...
               </div>
             ) : (
-              <>
-                {/* OBR INFORMATION */}
-                <section>
-                  <h3 className={sectionTitleClass}>
-                    OBR Information
-                  </h3>
+              <div className="grid grid-cols-1 gap-7 lg:grid-cols-2 lg:gap-10">
 
-                  <div className="grid grid-cols-1 gap-x-5 gap-y-3 sm:grid-cols-2">
+                {/* ================================================= */}
+                {/* LEFT COLUMN */}
+                {/* ================================================= */}
+                <div className="space-y-6">
 
-                    {/* OBR NUMBER */}
-                    <div>
-                      <label className={labelClass}>
-                        OBR Number{" "}
-                        <span className="text-red-500">*</span>
-                      </label>
+                  {/* OBR INFORMATION */}
+                  <section>
+                    <h3 className={sectionTitleClass}>
+                      OBR Information
+                    </h3>
 
-                      <input
-                        value={obrNumber}
-                        onChange={(e) =>
-                          setObrNumber(e.target.value)
-                        }
-                        required
-                        disabled={saving}
-                        className={inputClass}
-                        placeholder="Enter OBR number"
-                      />
+                    <div className="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2">
+
+                      {/* OBR NUMBER */}
+                      <div>
+                        <label className={labelClass}>
+                          OBR Number{" "}
+                          <span className="text-red-500">*</span>
+                        </label>
+
+                        <input
+                          value={obrNumber}
+                          onChange={(e) =>
+                            setObrNumber(e.target.value)
+                          }
+                          required
+                          disabled={saving}
+                          className={inputClass}
+                          placeholder="Enter OBR number"
+                        />
+                      </div>
+
+                      {/* OBR DATE */}
+                      <div>
+                        <label className={labelClass}>
+                          OBR Date{" "}
+                          <span className="text-red-500">*</span>
+                        </label>
+
+                        <input
+                          type="date"
+                          value={obrDate}
+                          onChange={(e) =>
+                            setObrDate(e.target.value)
+                          }
+                          required
+                          disabled={saving}
+                          className={inputClass}
+                        />
+                      </div>
+
+                      {/* PAYEE */}
+                      <div className="sm:col-span-2">
+                        <label className={labelClass}>
+                          Payee{" "}
+                          <span className="text-red-500">*</span>
+                        </label>
+
+                        <input
+                          value={payee}
+                          onChange={(e) =>
+                            setPayee(e.target.value)
+                          }
+                          required
+                          disabled={saving}
+                          className={inputClass}
+                          placeholder="Enter payee"
+                        />
+                      </div>
                     </div>
+                  </section>
 
-                    {/* OBR DATE */}
-                    <div>
-                      <label className={labelClass}>
-                        OBR Date{" "}
-                        <span className="text-red-500">*</span>
-                      </label>
+                  {/* OFFICE AND CLASSIFICATION */}
+                  <section>
+                    <h3 className={sectionTitleClass}>
+                      Office and Expense Classification
+                    </h3>
 
-                      <input
-                        type="date"
-                        value={obrDate}
-                        onChange={(e) =>
-                          setObrDate(e.target.value)
-                        }
-                        required
-                        disabled={saving}
-                        className={inputClass}
-                      />
-                    </div>
+                    <div className="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2">
 
-                    {/* PAYEE */}
-                    <div className="sm:col-span-2">
-                      <label className={labelClass}>
-                        Payee{" "}
-                        <span className="text-red-500">*</span>
-                      </label>
+                      {/* OFFICE */}
+                      <div>
+                        <label className={labelClass}>
+                          Office{" "}
+                          <span className="text-red-500">*</span>
+                        </label>
 
-                      <input
-                        value={payee}
-                        onChange={(e) =>
-                          setPayee(e.target.value)
-                        }
-                        required
-                        disabled={saving}
-                        className={inputClass}
-                        placeholder="Enter payee"
-                      />
-                    </div>
-                  </div>
-                </section>
-
-                {/* OFFICE AND CLASSIFICATION */}
-                <section>
-                  <h3 className={sectionTitleClass}>
-                    Office and Expense Classification
-                  </h3>
-
-                  <div className="grid grid-cols-1 gap-x-5 gap-y-3 sm:grid-cols-2">
-
-                    {/* OFFICE */}
-                    <div>
-                      <label className={labelClass}>
-                        Office{" "}
-                        <span className="text-red-500">*</span>
-                      </label>
-
-                      <select
-                        value={officeId}
-                        onChange={(e) => {
-                          setOfficeId(e.target.value);
-                          setSubOfficeId("");
-                        }}
-                        required
-                        disabled={saving}
-                        className={inputClass}
-                      >
-                        <option value="">
-                          Select Office
-                        </option>
-
-                        {offices.map((office) => (
-                          <option
-                            key={office.id}
-                            value={office.id}
-                          >
-                            {office.office_name}
+                        <select
+                          value={officeId}
+                          onChange={(e) => {
+                            setOfficeId(e.target.value);
+                            setSubOfficeId("");
+                          }}
+                          required
+                          disabled={saving}
+                          className={inputClass}
+                        >
+                          <option value="">
+                            Select Office
                           </option>
-                        ))}
-                      </select>
-                    </div>
 
-                    {/* SUB-OFFICE */}
-                    <div>
-                      <label className={labelClass}>
-                        Sub-office
-                      </label>
+                          {offices.map((office) => (
+                            <option
+                              key={office.id}
+                              value={office.id}
+                            >
+                              {office.office_name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
 
-                      <select
-                        value={subOfficeId}
-                        onChange={(e) =>
-                          setSubOfficeId(e.target.value)
-                        }
-                        disabled={!officeId || saving}
-                        className={inputClass}
-                      >
-                        <option value="">
-                          No Sub-office
-                        </option>
+                      {/* SUB-OFFICE */}
+                      <div>
+                        <label className={labelClass}>
+                          Sub-office
+                        </label>
 
-                        {filteredSubOffices.map(
-                          (subOffice) => (
+                        <select
+                          value={subOfficeId}
+                          onChange={(e) =>
+                            setSubOfficeId(e.target.value)
+                          }
+                          disabled={!officeId || saving}
+                          className={inputClass}
+                        >
+                          <option value="">
+                            No Sub-office
+                          </option>
+
+                          {filteredSubOffices.map((subOffice) => (
                             <option
                               key={subOffice.id}
                               value={subOffice.id}
                             >
                               {subOffice.sub_office_name}
                             </option>
-                          )
-                        )}
-                      </select>
-                    </div>
+                          ))}
+                        </select>
+                      </div>
 
-                    {/* CATEGORY */}
-                    <div>
-                      <label className={labelClass}>
-                        Expense Category{" "}
-                        <span className="text-red-500">*</span>
-                      </label>
+                      {/* CATEGORY */}
+                      <div>
+                        <label className={labelClass}>
+                          Expense Category{" "}
+                          <span className="text-red-500">*</span>
+                        </label>
 
-                      <select
-                        value={categoryId}
-                        onChange={(e) => {
-                          setCategoryId(e.target.value);
-                          setAccountId("");
-                        }}
-                        required
-                        disabled={saving}
-                        className={inputClass}
-                      >
-                        <option value="">
-                          Select Expense Category
-                        </option>
-
-                        {categories.map((category) => (
-                          <option
-                            key={category.id}
-                            value={category.id}
-                          >
-                            {category.category_code} -{" "}
-                            {category.category_name}
+                        <select
+                          value={categoryId}
+                          onChange={(e) => {
+                            setCategoryId(e.target.value);
+                            setAccountId("");
+                          }}
+                          required
+                          disabled={saving}
+                          className={inputClass}
+                        >
+                          <option value="">
+                            Select Expense Category
                           </option>
-                        ))}
-                      </select>
-                    </div>
 
-                    {/* ACCOUNT */}
+                          {categories.map((category) => (
+                            <option
+                              key={category.id}
+                              value={category.id}
+                            >
+                              {category.category_code} -{" "}
+                              {category.category_name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      {/* ACCOUNT */}
+                      <div>
+                        <label className={labelClass}>
+                          Expense Account{" "}
+                          <span className="text-red-500">*</span>
+                        </label>
+
+                        <select
+                          value={accountId}
+                          onChange={(e) =>
+                            setAccountId(e.target.value)
+                          }
+                          required
+                          disabled={!categoryId || saving}
+                          className={inputClass}
+                        >
+                          <option value="">
+                            Select Expense Account
+                          </option>
+
+                          {filteredAccounts.map((account) => (
+                            <option
+                              key={account.id}
+                              value={account.id}
+                            >
+                              {account.account_code} -{" "}
+                              {account.account_name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                  </section>
+                </div>
+
+                {/* ================================================= */}
+                {/* RIGHT COLUMN */}
+                {/* ================================================= */}
+                <div className="space-y-6">
+
+                  {/* PARTICULARS */}
+                  <section>
+                    <h3 className={sectionTitleClass}>
+                      Particulars
+                    </h3>
+
                     <div>
                       <label className={labelClass}>
-                        Expense Account{" "}
+                        Automatically Generated
+                      </label>
+
+                      <textarea
+                        rows={4}
+                        value={generatedParticulars}
+                        readOnly
+                        className="w-full resize-none rounded-md border border-slate-200 bg-white px-3 py-3 text-sm text-slate-700 outline-none"
+                        placeholder="Select office, sub-office, category and account"
+                      />
+
+                      <p className="mt-2 text-[10px] text-slate-400">
+                        Particulars are automatically generated
+                        from the selected office, sub-office,
+                        expense category and expense account.
+                      </p>
+                    </div>
+                  </section>
+
+                  {/* OBLIGATION AMOUNT */}
+                  <section>
+                    <h3 className={sectionTitleClass}>
+                      Obligation Amount
+                    </h3>
+
+                    <div className="rounded-md border border-slate-200 bg-white p-4">
+                      <label className={labelClass}>
+                        Amount{" "}
                         <span className="text-red-500">*</span>
                       </label>
 
-                      <select
-                        value={accountId}
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0.01"
+                        value={amount}
                         onChange={(e) =>
-                          setAccountId(e.target.value)
+                          setAmount(e.target.value)
                         }
                         required
-                        disabled={!categoryId || saving}
-                        className={inputClass}
-                      >
-                        <option value="">
-                          Select Expense Account
-                        </option>
+                        disabled={saving}
+                        className="w-full border-0 bg-transparent py-2 text-right text-2xl font-semibold text-[#557992] outline-none tabular-nums placeholder:text-slate-300"
+                        placeholder="0.00"
+                      />
 
-                        {filteredAccounts.map((account) => (
-                          <option
-                            key={account.id}
-                            value={account.id}
-                          >
-                            {account.account_code} -{" "}
-                            {account.account_name}
-                          </option>
-                        ))}
-                      </select>
+                      <div className="mt-2 border-t border-slate-100 pt-3 text-right">
+                        <p className="text-[10px] uppercase tracking-wide text-slate-400">
+                          Total Obligation
+                        </p>
+
+                        <p className="mt-1 text-xl font-bold text-[#557992]">
+                          {peso(Number(amount) || 0)}
+                        </p>
+                      </div>
                     </div>
-                  </div>
-                </section>
+                  </section>
 
-                {/* AUTO-GENERATED PARTICULARS */}
-                <section>
-                  <h3 className={sectionTitleClass}>
-                    Particulars
-                  </h3>
-
-                  <div>
-                    <label className={labelClass}>
-                      Automatically Generated
-                    </label>
-
-                    <textarea
-                      rows={3}
-                      value={generatedParticulars}
-                      readOnly
-                      className="w-full resize-none border-0 border-b border-slate-300 bg-slate-50 px-0 py-2 text-sm text-slate-700 outline-none"
-                      placeholder="Select office, sub-office, category and account"
-                    />
-
-                    <p className="mt-1 text-[10px] text-slate-400">
-                      Particulars are automatically generated
-                      from the selected office, sub-office,
-                      expense category and expense account.
-                    </p>
-                  </div>
-                </section>
-
-                {/* OBLIGATION AMOUNT */}
-                <section>
-                  <h3 className={sectionTitleClass}>
-                    Obligation Amount
-                  </h3>
-
-                  <div>
-                    <label className={labelClass}>
-                      Amount{" "}
-                      <span className="text-red-500">*</span>
-                    </label>
-
-                    <input
-                      type="number"
-                      step="0.01"
-                      min="0.01"
-                      value={amount}
-                      onChange={(e) =>
-                        setAmount(e.target.value)
-                      }
-                      required
-                      disabled={saving}
-                      className={`${inputClass} text-right font-semibold tabular-nums`}
-                      placeholder="0.00"
-                    />
-
-                    {Number(amount) > 0 && (
-                      <p className="mt-2 text-right text-sm font-semibold text-[#557992]">
-                        {peso(Number(amount))}
-                      </p>
-                    )}
-                  </div>
-                </section>
-
-                {/* REMARKS */}
-                <section>
-                  <h3 className={sectionTitleClass}>
-                    Remarks
-                  </h3>
-
-                  <div>
-                    <label className={labelClass}>
+                  {/* REMARKS */}
+                  <section>
+                    <h3 className={sectionTitleClass}>
                       Remarks
-                    </label>
+                    </h3>
 
-                    <textarea
-                      rows={2}
-                      value={remarks}
-                      onChange={(e) =>
-                        setRemarks(e.target.value)
-                      }
-                      disabled={saving}
-                      className={`${inputClass} resize-y`}
-                      placeholder="Optional remarks"
-                    />
-                  </div>
-                </section>
-              </>
+                    <div>
+                      <label className={labelClass}>
+                        Remarks
+                      </label>
+
+                      <textarea
+                        rows={4}
+                        value={remarks}
+                        onChange={(e) =>
+                          setRemarks(e.target.value)
+                        }
+                        disabled={saving}
+                        className="w-full resize-y rounded-md border border-slate-200 bg-white px-3 py-3 text-sm text-slate-700 outline-none transition focus:border-[#6689A5]"
+                        placeholder="Enter optional remarks..."
+                      />
+                    </div>
+                  </section>
+
+                </div>
+              </div>
             )}
           </div>
 
           {/* FOOTER */}
-          <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-slate-200 bg-white px-4 py-3 sm:px-6">
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={saving}
-              className="rounded-md border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 disabled:opacity-50"
-            >
-              Cancel
-            </button>
+          <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-slate-200 bg-white px-5 py-3 sm:px-7">
 
-            <button
-              type="submit"
-              disabled={loadingOptions || saving}
-              className="flex items-center gap-2 rounded-md bg-[#6689A5] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#557992] disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {saving ? (
-                <Loader2 size={14} className="animate-spin" />
-              ) : (
-                <Save size={14} />
-              )}
+            <p className="hidden text-xs text-slate-400 sm:block">
+              Required fields are marked with{" "}
+              <span className="text-red-500">*</span>
+            </p>
 
-              {saving ? "Adding..." : "Add OBR to DV"}
-            </button>
+            <div className="ml-auto flex items-center gap-2">
+              <button
+                type="button"
+                onClick={onClose}
+                disabled={saving}
+                className="rounded-md border border-slate-300 bg-white px-5 py-2.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 disabled:opacity-50"
+              >
+                Cancel
+              </button>
+
+              <button
+                type="submit"
+                disabled={loadingOptions || saving}
+                className="flex items-center gap-2 rounded-md bg-[#6689A5] px-5 py-2.5 text-xs font-semibold text-white transition hover:bg-[#557992] disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {saving ? (
+                  <Loader2 size={14} className="animate-spin" />
+                ) : (
+                  <Save size={14} />
+                )}
+
+                {saving ? "Adding..." : "Add OBR to DV"}
+              </button>
+            </div>
           </footer>
         </form>
       </div>

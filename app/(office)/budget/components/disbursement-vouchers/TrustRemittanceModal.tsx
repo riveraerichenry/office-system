@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
@@ -52,6 +51,12 @@ const today = () => {
   );
   return local.toISOString().slice(0, 10);
 };
+
+const inputClass =
+  "w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-xs text-slate-700 outline-none transition focus:border-[#6689A5] focus:ring-2 focus:ring-[#6689A5]/20";
+
+const labelClass =
+  "mb-1 block text-[11px] font-semibold text-slate-600";
 
 export default function TrustRemittanceModal({
   open,
@@ -344,159 +349,167 @@ export default function TrustRemittanceModal({
   );
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/60 p-2 sm:p-4">
-      <div className="flex max-h-[95vh] w-full max-w-6xl flex-col overflow-hidden rounded-xl bg-white shadow-2xl">
-        <div className="flex items-center justify-between border-b border-slate-200 px-4 py-4 sm:px-6">
-          <div>
-            <div className="flex items-center gap-2">
-              <Receipt className="text-[#6689A5]" size={20} />
-              <h2 className="text-base font-bold text-slate-800">
+    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/50 p-2 backdrop-blur-[2px] sm:p-4">
+      <div className="flex max-h-[95vh] w-full max-w-6xl flex-col overflow-hidden rounded-lg border border-slate-200 bg-[#F8FAFC] shadow-2xl">
+
+        {/* HEADER */}
+        <div className="flex shrink-0 items-center justify-between border-b border-[#C7D8E3] bg-[#D6E5EF] px-4 py-3 sm:px-5">
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[#83A8C5] text-white">
+              <Receipt size={18} />
+            </div>
+
+            <div>
+              <h2 className="text-sm font-bold text-[#557992]">
                 Trust Liability Remittance
               </h2>
+              <p className="mt-0.5 text-[10px] text-slate-600">
+                Select outstanding deductions and create a consolidated
+                disbursement voucher.
+              </p>
             </div>
-            <p className="mt-1 text-xs text-slate-500">
-              Select outstanding deductions and create a consolidated
-              disbursement voucher.
-            </p>
           </div>
 
           <button
             type="button"
             onClick={onClose}
             disabled={saving}
-            className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            className="rounded-md p-1.5 text-slate-500 transition hover:bg-white/60 hover:text-slate-800 disabled:opacity-50"
           >
-            <X size={20} />
+            <X size={18} />
           </button>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 border-b border-slate-200 bg-slate-50 p-4 sm:grid-cols-3 sm:px-6">
-          <div className="rounded-lg border border-slate-200 bg-white p-3">
-            <p className="text-[11px] font-medium text-slate-500">
+        {/* SUMMARY CARDS */}
+        <div className="grid shrink-0 grid-cols-1 gap-2 border-b border-slate-200 bg-[#F1F5F9] p-3 sm:grid-cols-3 sm:px-4">
+          <div className="rounded-md border border-slate-200 bg-white px-3 py-2">
+            <p className="text-[10px] font-medium text-slate-500">
               Outstanding liabilities
             </p>
-            <p className="mt-1 text-lg font-bold text-slate-800">
+            <p className="mt-0.5 text-base font-bold tabular-nums text-[#557992]">
               {peso(totalAvailable)}
             </p>
           </div>
 
-          <div className="rounded-lg border border-slate-200 bg-white p-3">
-            <p className="text-[11px] font-medium text-slate-500">
+          <div className="rounded-md border border-slate-200 bg-white px-3 py-2">
+            <p className="text-[10px] font-medium text-slate-500">
               Selected deductions
             </p>
-            <p className="mt-1 text-lg font-bold text-slate-800">
+            <p className="mt-0.5 text-base font-bold tabular-nums text-[#557992]">
               {selectedItems.length}
             </p>
           </div>
 
-          <div className="rounded-lg border border-blue-200 bg-blue-50 p-3">
-            <p className="text-[11px] font-medium text-blue-700">
+          <div className="rounded-md border border-[#C7D8E3] bg-[#EAF2F7] px-3 py-2">
+            <p className="text-[10px] font-semibold text-[#557992]">
               Remittance total
             </p>
-            <p className="mt-1 text-lg font-bold text-blue-800">
+            <p className="mt-0.5 text-base font-bold tabular-nums text-[#557992]">
               {peso(totalAmount)}
             </p>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 border-b border-slate-200 p-4 sm:grid-cols-3 sm:px-6">
+        {/* DV DETAILS */}
+        <div className="grid shrink-0 grid-cols-1 gap-3 border-b border-slate-200 bg-white p-3 sm:grid-cols-3 sm:px-4">
           <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-600">
+            <label className={labelClass}>
               Remittance DV Number *
             </label>
             <input
               value={dvNo}
               onChange={(e) => setDvNo(e.target.value)}
               placeholder="e.g. TR-2026-001"
-              className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-[#6689A5]"
+              className={inputClass}
             />
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-600">
-              DV Date *
-            </label>
+            <label className={labelClass}>DV Date *</label>
             <input
               type="date"
               value={dvDate}
               onChange={(e) => setDvDate(e.target.value)}
-              className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-[#6689A5]"
+              className={inputClass}
             />
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-600">
-              Remarks
-            </label>
+            <label className={labelClass}>Remarks</label>
             <input
               value={remarks}
               onChange={(e) => setRemarks(e.target.value)}
               placeholder="Remittance particulars"
-              className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-[#6689A5]"
+              className={inputClass}
             />
           </div>
         </div>
 
-        <div className="flex items-center gap-2 border-b border-slate-200 px-4 py-3 sm:px-6">
-          <Search size={16} className="text-slate-400" />
+        {/* SEARCH AND REFRESH */}
+        <div className="flex shrink-0 items-center gap-2 border-b border-slate-200 bg-[#F8FAFC] px-3 py-2.5 sm:px-4">
+          <Search size={15} className="shrink-0 text-[#83A8C5]" />
+
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search DV number, payee, deduction type..."
-            className="w-full text-sm outline-none"
+            className="w-full bg-transparent text-xs text-slate-700 outline-none placeholder:text-slate-400"
           />
 
           <button
             type="button"
             onClick={() => void fetchLiabilities()}
             disabled={loading || saving}
-            className="inline-flex shrink-0 items-center gap-1 rounded-md border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-[#C7D8E3] bg-white px-3 py-1.5 text-[10px] font-semibold text-[#557992] transition hover:bg-[#EDF3F7] disabled:opacity-50"
           >
             <RefreshCw
-              size={13}
+              size={12}
               className={loading ? "animate-spin" : ""}
             />
             Refresh
           </button>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-auto p-4 sm:px-6">
+        {/* LIABILITY LIST */}
+        <div className="min-h-0 flex-1 overflow-auto p-3 sm:p-4">
           {loading ? (
-            <div className="py-16 text-center text-sm text-slate-500">
+            <div className="py-16 text-center text-xs text-slate-500">
               Loading outstanding trust liabilities...
             </div>
           ) : filtered.length === 0 ? (
-            <div className="py-16 text-center">
+            <div className="rounded-md border border-dashed border-slate-300 bg-white py-12 text-center">
               <CheckCircle2
-                size={32}
-                className="mx-auto text-green-500"
+                size={30}
+                className="mx-auto text-[#83A8C5]"
               />
-              <p className="mt-3 text-sm font-semibold text-slate-700">
+              <p className="mt-2 text-xs font-semibold text-slate-700">
                 No outstanding liabilities found
               </p>
-              <p className="mt-1 text-xs text-slate-500">
+              <p className="mt-1 text-[10px] text-slate-500">
                 There are no matching deductions available for remittance.
               </p>
             </div>
           ) : (
-            <div className="space-y-5">
+            <div className="space-y-3">
               {Object.entries(grouped).map(([lineId, items]) => (
                 <section
                   key={lineId}
-                  className="overflow-hidden rounded-lg border border-slate-200"
+                  className="overflow-hidden rounded-md border border-slate-200 bg-white"
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-2 bg-[#EDF3F7] px-4 py-3">
+                  {/* REPORTING LINE HEADER */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#C7D8E3] bg-[#EDF3F7] px-3 py-2">
                     <div>
-                      <p className="text-sm font-bold text-slate-800">
+                      <p className="text-xs font-bold text-[#557992]">
                         {items[0].line_name}
                       </p>
-                      <p className="text-[11px] text-slate-500">
+                      <p className="mt-0.5 text-[10px] text-slate-500">
                         Reporting line: {items[0].line_code || "—"}
                         {" · "}
                         {items.length} deduction(s)
                       </p>
                     </div>
-                    <span className="text-xs font-semibold text-slate-700">
+
+                    <span className="text-[10px] font-semibold text-[#557992]">
                       Available:{" "}
                       {peso(
                         items.reduce(
@@ -508,23 +521,24 @@ export default function TrustRemittanceModal({
                     </span>
                   </div>
 
+                  {/* TABLE */}
                   <div className="overflow-x-auto">
                     <table className="w-full min-w-[760px] text-left">
-                      <thead className="bg-slate-50 text-[10px] font-semibold uppercase text-slate-500">
+                      <thead className="bg-[#F8FAFC] text-[9px] font-bold uppercase tracking-wide text-slate-500">
                         <tr>
-                          <th className="px-3 py-3">Original DV</th>
-                          <th className="px-3 py-3">Deduction</th>
-                          <th className="px-3 py-3 text-right">
+                          <th className="px-3 py-2.5">Original DV</th>
+                          <th className="px-3 py-2.5">Deduction</th>
+                          <th className="px-3 py-2.5 text-right">
                             Original
                           </th>
-                          <th className="px-3 py-3 text-right">
+                          <th className="px-3 py-2.5 text-right">
                             Settled
                           </th>
-                          <th className="px-3 py-3 text-right">
+                          <th className="px-3 py-2.5 text-right">
                             Available
                           </th>
-                          <th className="px-3 py-3">Remit Amount</th>
-                          <th className="px-3 py-3 text-center">
+                          <th className="px-3 py-2.5">Remit Amount</th>
+                          <th className="px-3 py-2.5 text-center">
                             Select
                           </th>
                         </tr>
@@ -540,42 +554,44 @@ export default function TrustRemittanceModal({
                             <tr
                               key={item.deduction_id}
                               className={
-                                amount > 0 ? "bg-blue-50/40" : ""
+                                amount > 0
+                                  ? "bg-[#EDF3F7]/70"
+                                  : "hover:bg-slate-50"
                               }
                             >
-                              <td className="px-3 py-3">
-                                <p className="text-xs font-semibold text-slate-700">
+                              <td className="px-3 py-2">
+                                <p className="text-[11px] font-semibold text-slate-700">
                                   {item.dv_no}
                                 </p>
-                                <p className="text-[10px] text-slate-500">
+                                <p className="mt-0.5 text-[9px] text-slate-500">
                                   {item.original_payee}
                                 </p>
                               </td>
 
-                              <td className="px-3 py-3">
-                                <p className="text-xs font-semibold text-slate-700">
+                              <td className="px-3 py-2">
+                                <p className="text-[11px] font-semibold text-slate-700">
                                   {item.deduction_type}
                                 </p>
                                 {item.description && (
-                                  <p className="text-[10px] text-slate-500">
+                                  <p className="mt-0.5 text-[9px] text-slate-500">
                                     {item.description}
                                   </p>
                                 )}
                               </td>
 
-                              <td className="px-3 py-3 text-right text-xs text-slate-600">
+                              <td className="px-3 py-2 text-right text-[10px] tabular-nums text-slate-600">
                                 {peso(item.original_amount)}
                               </td>
 
-                              <td className="px-3 py-3 text-right text-xs text-slate-600">
+                              <td className="px-3 py-2 text-right text-[10px] tabular-nums text-slate-600">
                                 {peso(item.total_settled)}
                               </td>
 
-                              <td className="px-3 py-3 text-right text-xs font-semibold text-green-700">
+                              <td className="px-3 py-2 text-right text-[10px] font-semibold tabular-nums text-[#557992]">
                                 {peso(item.available_balance)}
                               </td>
 
-                              <td className="px-3 py-3">
+                              <td className="px-3 py-2">
                                 <input
                                   type="number"
                                   min="0"
@@ -588,18 +604,18 @@ export default function TrustRemittanceModal({
                                     updateAmount(item, e.target.value)
                                   }
                                   placeholder="0.00"
-                                  className="w-32 rounded-md border border-slate-300 px-2 py-1.5 text-right text-xs outline-none focus:border-[#6689A5]"
+                                  className="w-28 rounded-md border border-slate-300 bg-white px-2 py-1.5 text-right text-[10px] tabular-nums text-slate-700 outline-none focus:border-[#6689A5] focus:ring-2 focus:ring-[#6689A5]/20"
                                 />
                               </td>
 
-                              <td className="px-3 py-3 text-center">
+                              <td className="px-3 py-2 text-center">
                                 <button
                                   type="button"
                                   onClick={() => toggleFullAmount(item)}
-                                  className={`rounded-md px-2.5 py-1.5 text-[10px] font-semibold ${
+                                  className={`rounded-md px-2.5 py-1.5 text-[9px] font-semibold transition ${
                                     amount > 0
-                                      ? "bg-blue-100 text-blue-700"
-                                      : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                                      ? "border border-[#C7D8E3] bg-[#D6E5EF] text-[#557992]"
+                                      : "border border-slate-200 bg-white text-slate-600 hover:bg-[#EDF3F7]"
                                   }`}
                                 >
                                   {amount > 0 ? "Selected" : "Full"}
@@ -617,20 +633,22 @@ export default function TrustRemittanceModal({
           )}
         </div>
 
+        {/* MIXED REPORTING LINE WARNING */}
         {mixedReportingLines && (
-          <div className="flex items-start gap-2 border-t border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800 sm:px-6">
-            <AlertCircle size={16} className="mt-0.5 shrink-0" />
+          <div className="flex shrink-0 items-start gap-2 border-t border-amber-200 bg-amber-50 px-4 py-2.5 text-[10px] text-amber-800">
+            <AlertCircle size={14} className="mt-0.5 shrink-0" />
             Selected deductions belong to different reporting lines.
             Create separate remittance DVs for each payee.
           </div>
         )}
 
-        <div className="flex flex-col-reverse gap-3 border-t border-slate-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+        {/* FOOTER */}
+        <div className="flex shrink-0 flex-col-reverse gap-3 border-t border-slate-200 bg-white px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <p className="text-[11px] text-slate-500">
+            <p className="text-[10px] font-medium text-slate-500">
               Selected remittance amount
             </p>
-            <p className="text-xl font-bold tabular-nums text-slate-800">
+            <p className="mt-0.5 text-lg font-bold tabular-nums text-[#557992]">
               {peso(totalAmount)}
             </p>
           </div>
@@ -640,7 +658,7 @@ export default function TrustRemittanceModal({
               type="button"
               onClick={onClose}
               disabled={saving}
-              className="rounded-md border border-slate-300 px-4 py-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+              className="rounded-md border border-slate-300 bg-white px-4 py-2 text-[11px] font-semibold text-slate-600 transition hover:bg-slate-50 disabled:opacity-50"
             >
               Cancel
             </button>
@@ -654,7 +672,7 @@ export default function TrustRemittanceModal({
                 selectedItems.length === 0 ||
                 mixedReportingLines
               }
-              className="rounded-md bg-[#6689A5] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#557992] disabled:cursor-not-allowed disabled:opacity-50"
+              className="rounded-md bg-[#6689A5] px-5 py-2 text-[11px] font-semibold text-white transition hover:bg-[#557992] disabled:cursor-not-allowed disabled:opacity-50"
             >
               {saving ? "Creating..." : "Create Remittance DV"}
             </button>

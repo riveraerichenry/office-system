@@ -33,28 +33,19 @@ export default function OBRTable({
 
   const totalRecords = records.length;
 
-  const totalPages = Math.max(
-    1,
-    Math.ceil(totalRecords / pageSize)
-  );
+  const totalPages = Math.max(1, Math.ceil(totalRecords / pageSize));
 
   const safePage = Math.min(page, totalPages);
 
   const paginatedRecords = useMemo(() => {
     const start = (safePage - 1) * pageSize;
-
     return records.slice(start, start + pageSize);
   }, [records, safePage, pageSize]);
 
   const firstRecord =
-    totalRecords === 0
-      ? 0
-      : (safePage - 1) * pageSize + 1;
+    totalRecords === 0 ? 0 : (safePage - 1) * pageSize + 1;
 
-  const lastRecord = Math.min(
-    safePage * pageSize,
-    totalRecords
-  );
+  const lastRecord = Math.min(safePage * pageSize, totalRecords);
 
   function handlePageSizeChange(value: number) {
     setPageSize(value);
@@ -70,26 +61,33 @@ export default function OBRTable({
           <thead className="bg-[#F4F7F9] text-xs uppercase text-slate-500">
             <tr>
               <th className="w-10 px-3 py-3" />
+
               <th className="px-4 py-3 text-left">
                 OBR Number
               </th>
+
               <th className="px-4 py-3 text-left">
                 Date
               </th>
+
               <th className="px-4 py-3 text-left">
                 Payee
               </th>
+
               <th className="px-4 py-3 text-left">
                 Office
               </th>
+
               <th className="px-4 py-3 text-left">
                 Particulars
               </th>
+
               <th className="px-4 py-3 text-center">
                 Linked PRs
               </th>
+
               <th className="px-4 py-3 text-right">
-                Total Allocation
+                Obligation Amount
               </th>
             </tr>
           </thead>
@@ -117,17 +115,14 @@ export default function OBRTable({
               paginatedRecords.map((record) => {
                 const expanded = expandedId === record.id;
 
-                const linkedPRs =
-                  record.purchase_requests || [];
+                const linkedPRs = record.purchase_requests || [];
 
                 return (
                   <Fragment key={record.id}>
                     {/* MAIN ROW */}
                     <tr
                       onClick={() =>
-                        setExpandedId(
-                          expanded ? null : record.id
-                        )
+                        setExpandedId(expanded ? null : record.id)
                       }
                       className="cursor-pointer transition-colors hover:bg-[#F8FAFC]"
                     >
@@ -170,14 +165,12 @@ export default function OBRTable({
                       <td className="px-4 py-3 text-center">
                         <span className="rounded-full bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700">
                           {Number(record.pr_count || 0)} PR
-                          {Number(record.pr_count || 0) === 1
-                            ? ""
-                            : "s"}
+                          {Number(record.pr_count || 0) === 1 ? "" : "s"}
                         </span>
                       </td>
 
                       <td className="px-4 py-3 text-right font-semibold text-slate-700">
-                        {money(record.total_allocation)}
+                        {money(record.obligation_amount)}
                       </td>
                     </tr>
 
@@ -237,8 +230,8 @@ export default function OBRTable({
                                         </p>
 
                                         <p className="text-xs text-slate-500">
-                                          {dateFormat(pr.pr_date)}{" "}
-                                          · {pr.purpose || "—"}
+                                          {dateFormat(pr.pr_date)} ·{" "}
+                                          {pr.purpose || "—"}
                                         </p>
                                       </div>
 
@@ -264,7 +257,6 @@ export default function OBRTable({
 
       {/* PAGINATION */}
       <div className="flex flex-col gap-3 border-t border-slate-200 bg-white px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-
         {/* ROWS PER PAGE AND RECORD COUNT */}
         <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
           <span>Rows per page:</span>
@@ -322,8 +314,7 @@ export default function OBRTable({
           </button>
 
           <span className="min-w-[90px] text-center text-xs text-slate-600">
-            Page{" "}
-            <strong>{safePage}</strong> of{" "}
+            Page <strong>{safePage}</strong> of{" "}
             <strong>{totalPages}</strong>
           </span>
 

@@ -9,6 +9,9 @@ import {
   Plus,
   FileText,
   Loader2,
+  Building2,
+  Wallet,
+  Calculator,
 } from "lucide-react";
 
 import DVItems from "./DVItems";
@@ -37,6 +40,12 @@ const peso = (value: number) =>
     currency: "PHP",
     minimumFractionDigits: 2,
   }).format(value);
+
+const inputClass =
+  "w-full border-0 border-b border-slate-300 bg-transparent px-0 py-1.5 text-xs text-slate-800 outline-none transition focus:border-[#6689A5] focus:ring-0 placeholder:text-slate-400 disabled:opacity-50";
+
+const labelClass =
+  "mb-1 block text-[10px] font-medium text-slate-400";
 
 function today() {
   const date = new Date();
@@ -101,6 +110,7 @@ export default function DVFormModal({
   onClose,
   onSave,
 }: Props) {
+
   // ============================================================
   // FORM STATES
   // ============================================================
@@ -116,20 +126,24 @@ export default function DVFormModal({
   const [items, setItems] = useState<DVItem[]>([]);
 
   // DEDUCTIONS
+
   const [deductions, setDeductions] = useState<DVDeduction[]>([]);
   const [showDeductionModal, setShowDeductionModal] = useState(false);
+
   const [editingDeduction, setEditingDeduction] =
     useState<DVDeduction | null>(null);
 
   // OBR MODAL
+
   const [showOBRModal, setShowOBRModal] = useState(false);
 
   // SAVING / ERROR
+
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
   // ============================================================
-  // AUTOMATICALLY GENERATE PARTICULARS
+  // AUTOMATIC PARTICULARS
   // ============================================================
 
   useEffect(() => {
@@ -169,9 +183,7 @@ export default function DVFormModal({
   }, [grandTotal, totalDeductions]);
 
   // ============================================================
-  // BASIC AMOUNT FOR DEDUCTION MODAL
-  // Percentage deductions are based on the original gross DV total.
-  // Adding/editing/removing deductions must never change the basis.
+  // DEDUCTION BASIS
   // ============================================================
 
   const deductionBasicAmount = grandTotal;
@@ -181,6 +193,7 @@ export default function DVFormModal({
   // ============================================================
 
   function addOBR(obr: OBRRecord) {
+
     const alreadyAdded = items.some(
       (item) => item.obr_id === obr.id
     );
@@ -204,7 +217,6 @@ export default function DVFormModal({
       obr_id: obr.id,
       obr_no: obr.obr_number,
 
-      // COPY PAYEE FROM THE SELECTED OBR
       payee: obr.payee || "",
 
       office_name: obr.office_name || "",
@@ -225,7 +237,6 @@ export default function DVFormModal({
           ? obligationAmount.toFixed(2)
           : "",
 
-      // Preserve temporary OBR data for saving with the DV
       new_obr: obr.new_obr,
     };
 
@@ -243,7 +254,9 @@ export default function DVFormModal({
   // ============================================================
 
   function handleSaveDeduction(deduction: DVDeduction) {
+
     setDeductions((previous) => {
+
       const exists = previous.some(
         (item) => item.id === deduction.id
       );
@@ -284,7 +297,7 @@ export default function DVFormModal({
   }
 
   // ============================================================
-  // OPEN NEW DEDUCTION MODAL
+  // OPEN NEW DEDUCTION
   // ============================================================
 
   function openNewDeduction() {
@@ -299,6 +312,7 @@ export default function DVFormModal({
   async function handleSubmit(
     e: FormEvent<HTMLFormElement>
   ) {
+
     e.preventDefault();
     setError("");
 
@@ -375,6 +389,7 @@ export default function DVFormModal({
     setSaving(true);
 
     try {
+
       const payload = {
         dv_no: dvNo.trim(),
         dv_date: dvDate,
@@ -402,34 +417,37 @@ export default function DVFormModal({
           new_obr: item.new_obr,
         })),
 
-        // GROSS
         grand_total: grandTotal,
 
-        // DEDUCTIONS: map frontend fields to the API/database fields
         deductions: deductions.map((deduction) => ({
           deduction_type: deduction.deduction_name,
           computation_mode: deduction.deduction_type,
-          // Send the percentage RATE separately from the computed peso amount.
+
           rate: Number(deduction.rate) || 0,
+
           total_deduction_amount: Number(
             deduction.deduction_amount
           ),
+
           remarks: deduction.remarks ?? null,
         })),
 
         total_deductions: totalDeductions,
 
-        // NET
         net_amount_due: netAmountDue,
+
       } as DVFormData;
 
       await onSave(payload);
+
     } catch (e) {
+
       setError(
         e instanceof Error
           ? e.message
           : "Unable to save disbursement voucher."
       );
+
     } finally {
       setSaving(false);
     }
@@ -440,148 +458,192 @@ export default function DVFormModal({
   // ============================================================
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-2 backdrop-blur-[2px]">
-      <div className="flex h-[94vh] max-h-[900px] w-full max-w-7xl flex-col overflow-hidden rounded-lg border border-slate-200 bg-[#F8FAFC] shadow-2xl">
+
+    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/50 p-2 backdrop-blur-[2px]">
+
+      <div className="flex h-[90vh] max-h-[850px] w-full max-w-7xl flex-col overflow-hidden rounded-md border border-slate-200 bg-[#F8FAFC] shadow-2xl">
 
         {/* HEADER */}
 
-        <header className="flex shrink-0 items-center justify-between border-b border-[#C7D8E3] bg-[#D6E5EF] px-4 py-2.5">
+        <div className="flex h-16 shrink-0 items-center justify-between border-b border-[#C7D8E3] bg-[#D6E5EF] px-6">
+
           <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[#83A8C5] text-white">
-              <Receipt size={19} />
+
+            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#83A8C5] text-white">
+              <Receipt size={21} />
             </div>
 
             <div>
-              <h2 className="text-sm font-semibold text-slate-800">
-                Create Disbursement Voucher
+              <h2 className="text-base font-medium tracking-wide text-slate-800">
+                CREATE DISBURSEMENT VOUCHER
               </h2>
 
               <p className="text-[10px] text-slate-500">
-                Voucher details, OBR allocations, and deductions
+                Budget Management System
               </p>
             </div>
+
           </div>
 
           <button
             type="button"
             onClick={onClose}
             disabled={saving}
-            className="rounded-md p-1.5 text-slate-500 hover:bg-white/60"
+            className="rounded-md p-2 text-slate-500 transition hover:bg-white/60 hover:text-slate-800 disabled:opacity-50"
+            title="Close"
           >
-            <X size={18} />
+            <X size={20} />
           </button>
-        </header>
+
+        </div>
+
+        {/* FORM */}
 
         <form
           onSubmit={handleSubmit}
-          className="flex min-h-0 flex-1 flex-col"
+          className="flex min-h-0 flex-1 flex-col overflow-hidden"
         >
-          {/* DESKTOP 9/3 GRID */}
 
-          <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-hidden p-3 lg:grid-cols-12">
+          {/* MAIN CONTENT */}
 
-            {/* LEFT COLUMN - 9/12 */}
+          <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden p-4">
 
-            <div className="flex min-h-0 flex-col gap-3 overflow-hidden lg:col-span-9">
+            {/* VOUCHER INFORMATION */}
 
-              {error && (
-                <p
-                  role="alert"
-                  className="shrink-0 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700"
-                >
-                  {error}
-                </p>
-              )}
+            <section className="shrink-0 rounded-md border border-slate-200 bg-white px-4 py-3">
 
-              {/* VOUCHER DETAILS */}
+              <div className="mb-3 flex items-center justify-between border-b border-slate-200 pb-2">
 
-              <section className="shrink-0 rounded-md border border-slate-200 bg-white p-3">
-                <div className="mb-2 flex items-center gap-2 text-xs font-semibold text-[#557992]">
-                  <Receipt size={14} />
-                  Voucher Information
+                <div className="flex items-center gap-2">
+                  <Receipt
+                    size={15}
+                    className="text-[#6689A5]"
+                  />
+
+                  <h3 className="text-xs font-semibold text-[#557992]">
+                    Voucher Information
+                  </h3>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="mb-1 block text-[10px] font-semibold text-slate-600">
-                      DV Number *
-                    </label>
+                <span className="text-[10px] text-slate-400">
+                  Fields marked with * are required
+                </span>
 
-                    <input
-                      value={dvNo}
-                      onChange={(e) => setDvNo(e.target.value)}
-                      placeholder="Enter DV number"
-                      required
-                      disabled={saving}
-                      className="w-full rounded border border-slate-300 px-2.5 py-2 text-xs outline-none focus:border-[#6689A5]"
-                    />
-                  </div>
+              </div>
 
-                  <div>
-                    <label className="mb-1 block text-[10px] font-semibold text-slate-600">
-                      DV Date *
-                    </label>
+              <div className="grid grid-cols-4 gap-5">
 
-                    <input
-                      type="date"
-                      value={dvDate}
-                      onChange={(e) => setDvDate(e.target.value)}
-                      required
-                      disabled={saving}
-                      className="w-full rounded border border-slate-300 px-2.5 py-2 text-xs outline-none focus:border-[#6689A5]"
-                    />
-                  </div>
+                <div>
+                  <label className={labelClass}>
+                    DV Number *
+                  </label>
 
-                  <div>
-                    <label className="mb-1 block text-[10px] font-semibold text-slate-600">
-                      Payee *
-                    </label>
+                  <input
+                    value={dvNo}
+                    onChange={(e) => setDvNo(e.target.value)}
+                    placeholder="Enter DV number"
+                    required
+                    disabled={saving}
+                    className={inputClass}
+                  />
+                </div>
 
-                    <input
-                      value={payee}
-                      onChange={(e) => setPayee(e.target.value)}
-                      placeholder="Enter payee"
-                      required
-                      disabled={saving}
-                      className="w-full rounded border border-slate-300 px-2.5 py-2 text-xs outline-none focus:border-[#6689A5]"
-                    />
-                  </div>
+                <div>
+                  <label className={labelClass}>
+                    DV Date *
+                  </label>
 
-                  <div>
-                    <label className="mb-1 block text-[10px] font-semibold text-slate-600">
-                      Payor
-                    </label>
+                  <input
+                    type="date"
+                    value={dvDate}
+                    onChange={(e) => setDvDate(e.target.value)}
+                    required
+                    disabled={saving}
+                    className={inputClass}
+                  />
+                </div>
 
+                <div>
+                  <label className={labelClass}>
+                    Payee *
+                  </label>
+
+                  <input
+                    value={payee}
+                    onChange={(e) => setPayee(e.target.value)}
+                    placeholder="Enter payee"
+                    required
+                    disabled={saving}
+                    className={inputClass}
+                  />
+                </div>
+
+                <div>
+                  <label className={labelClass}>
+                    Payor
+                  </label>
+
+                  <div className="relative">
                     <input
                       value={payor}
                       readOnly
-                      className="w-full rounded border border-slate-200 bg-slate-100 px-2.5 py-2 text-xs text-slate-600"
+                      className={`${inputClass} pr-7 text-slate-500`}
+                    />
+
+                    <Building2
+                      size={14}
+                      className="pointer-events-none absolute right-1 top-2.5 text-slate-400"
                     />
                   </div>
                 </div>
 
-                <div className="mt-2">
-                  <label className="mb-1 block text-[10px] font-semibold text-slate-600">
-                    Particulars (auto-generated)
-                  </label>
+              </div>
 
-                  <textarea
-                    value={particulars}
-                    readOnly
-                    rows={2}
-                    placeholder="Generated from selected OBRs"
-                    className="w-full resize-none rounded border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[10px] leading-4 text-slate-700"
-                  />
-                </div>
-              </section>
+              <div className="mt-3">
 
-              {/* OBR SECTION */}
+                <label className={labelClass}>
+                  Particulars (Auto-generated)
+                </label>
 
-              <section className="flex min-h-0 flex-1 flex-col rounded-md border border-slate-200 bg-white p-2">
+                <textarea
+                  value={particulars}
+                  readOnly
+                  rows={1}
+                  placeholder="Generated from selected OBRs"
+                  className="w-full resize-none rounded-sm border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700 outline-none"
+                />
+
+              </div>
+
+            </section>
+
+            {/* ERROR */}
+
+            {error && (
+              <div
+                role="alert"
+                className="shrink-0 rounded-sm border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-600"
+              >
+                {error}
+              </div>
+            )}
+
+            {/* OBR AND DEDUCTIONS */}
+
+            <div className="grid min-h-0 flex-1 grid-cols-12 gap-3 overflow-hidden">
+
+              {/* OBR ALLOCATIONS */}
+
+              <section className="col-span-8 flex min-h-0 flex-col overflow-hidden rounded-md border border-slate-200 bg-white p-3">
 
                 <div className="mb-2 flex shrink-0 items-center justify-between border-b border-slate-200 pb-2">
+
                   <div className="flex items-center gap-2">
-                    <FileText size={14} className="text-[#6689A5]" />
+
+                    <FileText
+                      size={16}
+                      className="text-[#6689A5]"
+                    />
 
                     <h3 className="text-xs font-semibold text-[#557992]">
                       OBR Allocations
@@ -590,6 +652,7 @@ export default function DVFormModal({
                     <span className="rounded-full bg-[#EDF3F7] px-2 py-0.5 text-[10px] font-semibold text-[#557992]">
                       {items.length}
                     </span>
+
                   </div>
 
                   <button
@@ -599,20 +662,23 @@ export default function DVFormModal({
                       setShowOBRModal(true);
                     }}
                     disabled={saving}
-                    className="flex items-center gap-1 rounded border border-[#6689A5] px-2 py-1 text-[10px] font-semibold text-[#557992] hover:bg-[#EDF3F7] disabled:opacity-50"
+                    className="flex items-center gap-1 rounded border border-[#6689A5] px-3 py-1.5 text-[10px] font-semibold text-[#557992] transition hover:bg-[#EDF3F7] disabled:opacity-50"
                   >
-                    <Plus size={12} />
+                    <Plus size={13} />
                     Add OBR
                   </button>
-                </div>
 
-                {/* OBR CONTENT */}
+                </div>
 
                 <div className="min-h-0 flex-1 overflow-hidden">
-                  <DVItems items={items} onChange={setItems} />
+                  <DVItems
+                    items={items}
+                    onChange={setItems}
+                  />
                 </div>
 
-                <div className="mt-1 flex shrink-0 items-center justify-between rounded bg-[#EDF3F7] px-3 py-1.5">
+                <div className="mt-2 flex shrink-0 items-center justify-between rounded bg-[#EDF3F7] px-3 py-2">
+
                   <span className="text-[10px] text-slate-500">
                     {items.length} OBR item(s)
                   </span>
@@ -620,21 +686,19 @@ export default function DVFormModal({
                   <span className="text-sm font-bold text-[#557992]">
                     {peso(grandTotal)}
                   </span>
+
                 </div>
+
               </section>
-            </div>
-
-            {/* RIGHT COLUMN - 3/12 */}
-
-            <div className="flex min-h-0 flex-col gap-3 overflow-hidden lg:col-span-3">
 
               {/* DEDUCTIONS */}
 
-              <section className="flex min-h-0 flex-1 flex-col rounded-md border border-slate-200 bg-white p-2.5">
+              <section className="col-span-4 flex min-h-0 flex-col overflow-hidden rounded-md border border-slate-200 bg-white p-3">
 
-                <div className="mb-1.5 flex shrink-0 items-center justify-between border-b border-slate-200 pb-1.5">
+                <div className="mb-2 flex shrink-0 items-center justify-between border-b border-slate-200 pb-2">
+
                   <div>
-                    <h3 className="text-xs font-semibold text-slate-700">
+                    <h3 className="text-xs font-semibold text-[#557992]">
                       DV Deductions
                     </h3>
 
@@ -647,97 +711,97 @@ export default function DVFormModal({
                     type="button"
                     onClick={openNewDeduction}
                     disabled={saving || !items.length}
-                    className="flex items-center gap-1 rounded border border-red-200 px-2 py-1.5 text-[10px] font-semibold text-red-600 hover:bg-red-50 disabled:opacity-50"
+                    className="flex items-center gap-1 rounded border border-[#6689A5] px-2.5 py-1.5 text-[10px] font-semibold text-[#557992] transition hover:bg-[#EDF3F7] disabled:opacity-50"
                   >
-                    <Plus size={12} />
+                    <Plus size={13} />
                     Add
                   </button>
+
                 </div>
 
-                {/* DEDUCTION LIST */}
-
-                <div className="min-h-0 flex-1 overflow-auto">
-                  <div style={{ zoom: 0.88 }}>
-                    <DVDeductionItems
-                      deductions={deductions}
-                      onEdit={editDeduction}
-                      onDelete={deleteDeduction}
-                    />
-                  </div>
+                <div className="min-h-0 flex-1 overflow-hidden">
+                  <DVDeductionItems
+                    deductions={deductions}
+                    onEdit={editDeduction}
+                    onDelete={deleteDeduction}
+                  />
                 </div>
 
-                <div className="mt-1.5 flex shrink-0 items-center justify-between border-t border-slate-100 pt-1.5 text-xs">
-                  <span className="text-red-600">
+                <div className="mt-2 flex shrink-0 items-center justify-between rounded bg-red-50 px-3 py-2">
+
+                  <span className="text-[10px] text-red-600">
                     Total Deductions
                   </span>
 
-                  <span className="font-semibold text-red-600">
+                  <span className="text-xs font-semibold text-red-600">
                     - {peso(totalDeductions)}
                   </span>
+
                 </div>
+
               </section>
 
-              {/* AMOUNT SUMMARY */}
-
-              <section className="shrink-0 rounded-md border border-slate-200 bg-white p-3">
-                <h3 className="mb-2 text-xs font-semibold text-slate-700">
-                  DV Amount Summary
-                </h3>
-
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-slate-500">
-                      Gross Amount
-                    </span>
-
-                    <span className="font-semibold text-slate-700">
-                      {peso(grandTotal)}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-red-600">
-                      Total Deductions
-                    </span>
-
-                    <span className="font-semibold text-red-600">
-                      - {peso(totalDeductions)}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center justify-between border-t border-slate-200 pt-2">
-                    <span className="text-xs font-semibold text-slate-700">
-                      Net Amount Due
-                    </span>
-
-                    <span className="text-lg font-bold text-emerald-700">
-                      {peso(netAmountDue)}
-                    </span>
-                  </div>
-                </div>
-              </section>
             </div>
+
+            {/* AMOUNT SUMMARY */}
+
+            <section className="grid shrink-0 grid-cols-3 gap-3 rounded-md border border-slate-200 bg-white px-4 py-3">
+
+              <div>
+                <p className="text-[10px] font-medium text-slate-400">
+                  GROSS AMOUNT
+                </p>
+
+                <p className="text-sm font-semibold text-slate-700">
+                  {peso(grandTotal)}
+                </p>
+              </div>
+
+              <div className="border-l border-slate-200 pl-4">
+                <p className="text-[10px] font-medium text-red-500">
+                  TOTAL DEDUCTIONS
+                </p>
+
+                <p className="text-sm font-semibold text-red-600">
+                  - {peso(totalDeductions)}
+                </p>
+              </div>
+
+              <div className="border-l border-slate-200 pl-4">
+                <p className="text-[10px] font-medium text-slate-400">
+                  NET AMOUNT DUE
+                </p>
+
+                <p className="text-base font-bold text-emerald-700">
+                  {peso(netAmountDue)}
+                </p>
+              </div>
+
+            </section>
+
           </div>
 
           {/* FOOTER */}
 
-          <footer className="flex shrink-0 items-center justify-between border-t border-slate-200 bg-white px-4 py-2.5">
+          <footer className="flex h-[68px] shrink-0 items-center justify-between border-t border-slate-200 bg-white px-6">
+
             <div>
               <p className="text-[9px] font-semibold text-slate-400">
                 NET AMOUNT DUE
               </p>
 
-              <p className="text-lg font-bold text-emerald-700">
+              <p className="text-base font-bold text-emerald-700">
                 {peso(netAmountDue)}
               </p>
             </div>
 
-            <div className="flex gap-2">
+            <div className="flex items-center gap-2">
+
               <button
                 type="button"
                 onClick={onClose}
                 disabled={saving}
-                className="rounded border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                className="rounded-md border border-slate-300 bg-white px-5 py-2 text-xs font-medium text-slate-600 transition hover:bg-slate-50 disabled:opacity-50"
               >
                 Cancel
               </button>
@@ -745,16 +809,24 @@ export default function DVFormModal({
               <button
                 type="submit"
                 disabled={saving || !items.length}
-                className="flex items-center gap-2 rounded bg-[#6689A5] px-4 py-2 text-xs font-semibold text-white hover:bg-[#557992] disabled:cursor-not-allowed disabled:bg-slate-300"
+                className="flex items-center gap-2 rounded-md bg-[#6689A5] px-5 py-2 text-xs font-semibold text-white transition hover:bg-[#557992] disabled:cursor-not-allowed disabled:opacity-50"
               >
-                {saving && (
-                  <Loader2 size={14} className="animate-spin" />
+                {saving ? (
+                  <Loader2
+                    size={14}
+                    className="animate-spin"
+                  />
+                ) : (
+                  <Receipt size={14} />
                 )}
 
                 {saving ? "Saving..." : "Save DV"}
               </button>
+
             </div>
+
           </footer>
+
         </form>
 
         {/* SELECT OBR MODAL */}
@@ -782,6 +854,7 @@ export default function DVFormModal({
             onSave={handleSaveDeduction}
           />
         )}
+
       </div>
     </div>
   );

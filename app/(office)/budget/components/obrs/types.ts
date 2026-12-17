@@ -71,7 +71,7 @@ export type OBRRecord = {
   account_name: string | null;
 
   pr_count: number | string;
-  total_allocation: number | string;
+  obligation_amount: number | string;
 
   purchase_requests: OBRPurchaseRequest[];
 

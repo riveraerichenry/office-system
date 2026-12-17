@@ -1,6 +1,11 @@
+
 import { NextRequest, NextResponse } from "next/server";
 import { pool } from "@/lib/db";
 import type { PoolClient } from "pg";
+
+// ============================================================
+// TYPES
+// ============================================================
 
 type NewOBRInput = {
   obr_number: string;
@@ -24,6 +29,11 @@ type DVItemInput = {
   new_obr?: NewOBRInput;
 };
 
+type DeductionAllocationInput = {
+  obr_id: string;
+  allocated_amount: number | string;
+};
+
 type DVDeductionInput = {
   id?: string;
   deduction_name?: string;
@@ -39,6 +49,7 @@ type DVDeductionInput = {
   total_deduction_amount?: number | string;
   reference_number?: string | null;
   remarks?: string | null;
+  allocations?: DeductionAllocationInput[];
 };
 
 type DVRequest = {
@@ -53,6 +64,10 @@ type DVRequest = {
   items: DVItemInput[];
 };
 
+// ============================================================
+// HELPERS
+// ============================================================
+
 function errorResponse(message: string, status = 400) {
   return NextResponse.json(
     { success: false, message },
@@ -66,6 +81,16 @@ function isValidUUID(value: string) {
   );
 }
 
+function money(value: unknown): number {
+  const amount = Number(value);
+
+  if (!Number.isFinite(amount)) {
+    throw new Error("Invalid monetary amount.");
+  }
+
+  return Number(amount.toFixed(2));
+}
+
 function getAmount(value: unknown): number {
   const amount = Number(value);
 
@@ -75,7 +100,7 @@ function getAmount(value: unknown): number {
     );
   }
 
-  return Number(amount.toFixed(2));
+  return money(amount);
 }
 
 function validateNewOBR(obr: NewOBRInput) {
@@ -127,7 +152,6 @@ export async function GET(request: NextRequest) {
 
     // --------------------------------------------------------
     // INDIVIDUAL DV
-    // Includes check assignment information
     // --------------------------------------------------------
 
     if (id) {
@@ -137,7 +161,6 @@ export async function GET(request: NextRequest) {
         );
       }
 
-      // Fetch DV header + assigned check details
       const dvResult = await pool.query(
         `
         SELECT
@@ -191,7 +214,7 @@ export async function GET(request: NextRequest) {
         );
       }
 
-      // Fetch OBR items
+      // DV ITEMS
       const itemsResult = await pool.query(
         `
         SELECT
@@ -210,23 +233,48 @@ export async function GET(request: NextRequest) {
         [id]
       );
 
-      // Fetch individual deductions
+      // DEDUCTIONS WITH THEIR ALLOCATIONS
       const deductionsResult = await pool.query(
         `
         SELECT
-          id,
-          dv_id,
-          deduction_type,
-          description,
-          computation_mode,
-          total_deduction_amount,
-          reference_number,
-          remarks,
-          created_at,
-          updated_at
-        FROM public.dv_deductions
-        WHERE dv_id = $1
-        ORDER BY created_at ASC, id ASC
+          d.id,
+          d.dv_id,
+          d.dv_item_id,
+          d.deduction_type,
+          d.description,
+          d.computation_mode,
+          d.total_deduction_amount,
+          d.reference_number,
+          d.remarks,
+          d.created_at,
+          d.updated_at,
+
+          COALESCE(
+            (
+              SELECT json_agg(
+                json_build_object(
+                  'id', a.id,
+                  'dv_item_id', a.dv_item_id,
+                  'obr_id', dvi.obr_id,
+                  'obr_no', dvi.obr_no,
+                  'particulars', dvi.particulars,
+                  'allocated_amount', a.allocated_amount
+                )
+                ORDER BY dvi.obr_no
+              )
+              FROM public.dv_deduction_allocations a
+              INNER JOIN public.disbursement_voucher_items dvi
+                ON dvi.id = a.dv_item_id
+              WHERE a.dv_deduction_id = d.id
+            ),
+            '[]'::json
+          ) AS allocations
+
+        FROM public.dv_deductions d
+
+        WHERE d.dv_id = $1
+
+        ORDER BY d.created_at ASC, d.id ASC
         `,
         [id]
       );
@@ -243,7 +291,6 @@ export async function GET(request: NextRequest) {
 
     // --------------------------------------------------------
     // DV LIST
-    // Includes check assignment information
     // --------------------------------------------------------
 
     const result = await pool.query(
@@ -302,6 +349,7 @@ export async function GET(request: NextRequest) {
       success: true,
       data: result.rows,
     });
+
   } catch (error) {
     console.error("GET disbursement vouchers:", error);
 
@@ -314,7 +362,12 @@ export async function GET(request: NextRequest) {
 
 // ============================================================
 // POST: CREATE DISBURSEMENT VOUCHER
-// Supports existing OBRs and newly created standalone OBRs
+// Supports:
+// - Existing OBRs
+// - Newly created standalone OBRs
+// - Multiple DV items
+// - Multiple deductions
+// - Deduction allocations per OBR item
 // ============================================================
 
 export async function POST(request: NextRequest) {
@@ -406,7 +459,6 @@ export async function POST(request: NextRequest) {
 
     // --------------------------------------------------------
     // 2. INSERT NEW STANDALONE OBRs
-    // No PR link is created here.
     // --------------------------------------------------------
 
     const resolvedOBRIds = new Map<string, string>();
@@ -501,7 +553,7 @@ export async function POST(request: NextRequest) {
     // 4. RESOLVE ALL OBR IDs
     // --------------------------------------------------------
 
-    for (const item of body.items) {
+    const allResolvedOBRIds = body.items.map((item) => {
       const originalId = String(item.obr_id)
         .trim()
         .toLowerCase();
@@ -514,16 +566,8 @@ export async function POST(request: NextRequest) {
             "Failed to resolve newly created OBR."
           );
         }
-      }
-    }
 
-    const allResolvedOBRIds = body.items.map((item) => {
-      const originalId = String(item.obr_id)
-        .trim()
-        .toLowerCase();
-
-      if (item.new_obr) {
-        return resolvedOBRIds.get(originalId)!;
+        return resolvedId;
       }
 
       return originalId;
@@ -576,8 +620,7 @@ export async function POST(request: NextRequest) {
         obr = {
           id: resolvedId,
           obr_number: item.new_obr.obr_number,
-          obligation_amount:
-            item.new_obr.obligation_amount,
+          obligation_amount: item.new_obr.obligation_amount,
         };
       } else {
         obr = existingOBRMap.get(originalId);
@@ -602,10 +645,8 @@ export async function POST(request: NextRequest) {
       };
     });
 
-    const grandTotal = Number(
-      items
-        .reduce((sum, item) => sum + item.amount, 0)
-        .toFixed(2)
+    const grandTotal = money(
+      items.reduce((sum, item) => sum + item.amount, 0)
     );
 
     if (grandTotal <= 0) {
@@ -616,8 +657,6 @@ export async function POST(request: NextRequest) {
 
     // --------------------------------------------------------
     // 7. NORMALIZE AND COMPUTE DEDUCTIONS
-    // PERCENTAGE is calculated against the ORIGINAL grandTotal.
-    // FIXED uses the entered amount directly.
     // --------------------------------------------------------
 
     const rawDeductions = Array.isArray(body.deductions)
@@ -626,10 +665,10 @@ export async function POST(request: NextRequest) {
 
     const deductions = rawDeductions.map((deduction) => {
       const deductionCategory = String(
-        deduction.deduction_name ??
+        deduction.deduction_type ??
+          deduction.deduction_name ??
           deduction.deduction_category ??
           deduction.category ??
-          deduction.deduction_type ??
           ""
       ).trim();
 
@@ -640,8 +679,6 @@ export async function POST(request: NextRequest) {
           ""
       ).trim().toUpperCase();
 
-      // For PERCENTAGE, use the explicit rate field.
-      // For FIXED, use the entered monetary amount.
       const inputValue =
         computationMode === "PERCENTAGE"
           ? Number(deduction.rate ?? 0)
@@ -669,7 +706,10 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      if (computationMode === "PERCENTAGE" && inputValue > 100) {
+      if (
+        computationMode === "PERCENTAGE" &&
+        inputValue > 100
+      ) {
         throw new Error(
           `The percentage rate for ${deductionCategory} cannot exceed 100%.`
         );
@@ -677,8 +717,8 @@ export async function POST(request: NextRequest) {
 
       const computedAmount =
         computationMode === "PERCENTAGE"
-          ? Number(((grandTotal * inputValue) / 100).toFixed(2))
-          : Number(inputValue.toFixed(2));
+          ? money((grandTotal * inputValue) / 100)
+          : money(inputValue);
 
       return {
         deduction_type: deductionCategory,
@@ -686,7 +726,6 @@ export async function POST(request: NextRequest) {
           deduction.description ?? ""
         ).trim() || null,
         computation_mode: computationMode,
-        // Store the computed monetary amount, not the percentage rate.
         total_deduction_amount: computedAmount,
         reference_number: String(
           deduction.reference_number ?? ""
@@ -694,29 +733,26 @@ export async function POST(request: NextRequest) {
         remarks: String(
           deduction.remarks ?? ""
         ).trim() || null,
+        allocations: deduction.allocations,
       };
     });
 
-    const computedTotalDeductions = Number(
-      deductions
-        .reduce(
-          (sum, deduction) =>
-            sum + deduction.total_deduction_amount,
-          0
-        )
-        .toFixed(2)
+    const computedTotalDeductions = money(
+      deductions.reduce(
+        (sum, deduction) =>
+          sum + deduction.total_deduction_amount,
+        0
+      )
     );
 
-    const normalizedDeductions = computedTotalDeductions;
-
-    if (normalizedDeductions > grandTotal) {
+    if (computedTotalDeductions > grandTotal) {
       throw new Error(
         "Total deductions cannot exceed the gross amount."
       );
     }
 
-    const netAmount = Number(
-      (grandTotal - normalizedDeductions).toFixed(2)
+    const netAmount = money(
+      grandTotal - computedTotalDeductions
     );
 
     // --------------------------------------------------------
@@ -746,7 +782,7 @@ export async function POST(request: NextRequest) {
         payor,
         String(body.particulars ?? "").trim(),
         grandTotal,
-        normalizedDeductions,
+        computedTotalDeductions,
         netAmount,
       ]
     );
@@ -754,11 +790,15 @@ export async function POST(request: NextRequest) {
     const dv = dvResult.rows[0];
 
     // --------------------------------------------------------
-    // 9. INSERT DV ITEMS
+    // 9. INSERT DV ITEMS AND SAVE THEIR DATABASE IDs
     // --------------------------------------------------------
 
+    const savedItems: any[] = [];
+
+    const dvItemIdByOBR = new Map<string, string>();
+
     for (const item of items) {
-      await client.query(
+      const itemResult = await client.query(
         `
         INSERT INTO public.disbursement_voucher_items (
           dv_id,
@@ -769,6 +809,7 @@ export async function POST(request: NextRequest) {
           amount
         )
         VALUES ($1, $2, $3, $4, $5, $6)
+        RETURNING *
         `,
         [
           dv.id,
@@ -779,19 +820,150 @@ export async function POST(request: NextRequest) {
           item.amount,
         ]
       );
+
+      const savedItem = itemResult.rows[0];
+
+      savedItems.push(savedItem);
+
+      dvItemIdByOBR.set(
+        String(item.obr_id).toLowerCase(),
+        String(savedItem.id)
+      );
     }
 
     // --------------------------------------------------------
-    // 10. INSERT INDIVIDUAL DV DEDUCTIONS
+    // 10. INSERT DEDUCTIONS AND ALLOCATIONS
     // --------------------------------------------------------
 
-    const savedDeductions = [];
+    const savedDeductions: any[] = [];
 
     for (const deduction of deductions) {
+      const deductionAmount = deduction.total_deduction_amount;
+
+      if (deductionAmount <= 0) {
+        continue;
+      }
+
+      // ------------------------------------------------------
+      // PREPARE ALLOCATIONS
+      // ------------------------------------------------------
+
+      let allocations: {
+        dv_item_id: string;
+        obr_id: string;
+        allocated_amount: number;
+      }[] = [];
+
+      if (
+        Array.isArray(deduction.allocations) &&
+        deduction.allocations.length > 0
+      ) {
+        const seenOBRs = new Set<string>();
+
+        for (const allocation of deduction.allocations) {
+          const obrId = String(
+            allocation.obr_id ?? ""
+          ).trim().toLowerCase();
+
+          if (!isValidUUID(obrId)) {
+            throw new Error(
+              `Invalid OBR ID in allocation for ${deduction.deduction_type}.`
+            );
+          }
+
+          if (seenOBRs.has(obrId)) {
+            throw new Error(
+              `Duplicate OBR allocation for ${deduction.deduction_type}.`
+            );
+          }
+
+          seenOBRs.add(obrId);
+
+          const dvItemId = dvItemIdByOBR.get(obrId);
+
+          if (!dvItemId) {
+            throw new Error(
+              `OBR ${obrId} is not included in this DV.`
+            );
+          }
+
+          const allocatedAmount = money(
+            allocation.allocated_amount
+          );
+
+          if (allocatedAmount <= 0) {
+            throw new Error(
+              "Deduction allocation must be greater than zero."
+            );
+          }
+
+          allocations.push({
+            dv_item_id: dvItemId,
+            obr_id: obrId,
+            allocated_amount: allocatedAmount,
+          });
+        }
+      } else {
+        // Automatic allocation is safe when there is only one OBR.
+        if (items.length !== 1) {
+          throw new Error(
+            `Please specify allocations for ${deduction.deduction_type}. This DV contains multiple OBR items.`
+          );
+        }
+
+        const item = items[0];
+
+        const dvItemId = dvItemIdByOBR.get(
+          item.obr_id.toLowerCase()
+        );
+
+        if (!dvItemId) {
+          throw new Error(
+            "Failed to identify the DV item for deduction allocation."
+          );
+        }
+
+        allocations = [
+          {
+            dv_item_id: dvItemId,
+            obr_id: item.obr_id,
+            allocated_amount: deductionAmount,
+          },
+        ];
+      }
+
+      // ------------------------------------------------------
+      // VALIDATE ALLOCATION TOTAL
+      // ------------------------------------------------------
+
+      const allocationTotal = money(
+        allocations.reduce(
+          (sum, allocation) =>
+            sum + allocation.allocated_amount,
+          0
+        )
+      );
+
+      if (allocationTotal !== deductionAmount) {
+        throw new Error(
+          `The allocation total for ${deduction.deduction_type} (${allocationTotal.toFixed(2)}) must equal the deduction amount (${deductionAmount.toFixed(2)}).`
+        );
+      }
+
+      // ------------------------------------------------------
+      // INSERT DEDUCTION HEADER
+      // ------------------------------------------------------
+
+      const singleDVItemId =
+        allocations.length === 1
+          ? allocations[0].dv_item_id
+          : null;
+
       const deductionResult = await client.query(
         `
         INSERT INTO public.dv_deductions (
           dv_id,
+          dv_item_id,
           deduction_type,
           description,
           computation_mode,
@@ -799,11 +971,12 @@ export async function POST(request: NextRequest) {
           reference_number,
           remarks
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
         RETURNING *
         `,
         [
           dv.id,
+          singleDVItemId,
           deduction.deduction_type,
           deduction.description,
           deduction.computation_mode,
@@ -813,9 +986,42 @@ export async function POST(request: NextRequest) {
         ]
       );
 
-      savedDeductions.push(
-        deductionResult.rows[0]
-      );
+      const savedDeduction = deductionResult.rows[0];
+
+      // ------------------------------------------------------
+      // INSERT DEDUCTION ALLOCATION RECORDS
+      // ------------------------------------------------------
+
+      const savedAllocations: any[] = [];
+
+      for (const allocation of allocations) {
+        const allocationResult = await client.query(
+          `
+          INSERT INTO public.dv_deduction_allocations (
+            dv_deduction_id,
+            dv_item_id,
+            allocated_amount
+          )
+          VALUES ($1, $2, $3)
+          RETURNING *
+          `,
+          [
+            savedDeduction.id,
+            allocation.dv_item_id,
+            allocation.allocated_amount,
+          ]
+        );
+
+        savedAllocations.push({
+          ...allocationResult.rows[0],
+          obr_id: allocation.obr_id,
+        });
+      }
+
+      savedDeductions.push({
+        ...savedDeduction,
+        allocations: savedAllocations,
+      });
     }
 
     // --------------------------------------------------------
@@ -831,15 +1037,16 @@ export async function POST(request: NextRequest) {
         message: "Disbursement voucher saved successfully.",
         data: {
           ...dv,
-          items,
+          items: savedItems,
           deductions: savedDeductions,
           grand_total: grandTotal,
-          total_deductions: normalizedDeductions,
+          total_deductions: computedTotalDeductions,
           net_amount: netAmount,
         },
       },
       { status: 201 }
     );
+
   } catch (error: unknown) {
     if (client && transactionStarted) {
       await client.query("ROLLBACK").catch(() => {});
@@ -899,6 +1106,7 @@ export async function POST(request: NextRequest) {
     }
 
     return errorResponse(message, 400);
+
   } finally {
     client?.release();
   }

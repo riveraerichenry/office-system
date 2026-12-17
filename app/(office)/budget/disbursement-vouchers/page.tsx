@@ -62,9 +62,11 @@ function getArrayResponse(json: any): any[] {
   if (Array.isArray(json?.data)) return json.data;
   if (Array.isArray(json?.obrs)) return json.obrs;
   if (Array.isArray(json?.rows)) return json.rows;
+
   if (Array.isArray(json?.bank_accounts)) {
     return json.bank_accounts;
   }
+
   return [];
 }
 
@@ -73,26 +75,39 @@ function normalizeOBR(row: any): OBRRecord {
     ...row,
     id: String(row.id ?? ""),
     obr_number: String(row.obr_number ?? row.obr_no ?? ""),
+
     office_name:
-      row.office_name ?? row.office?.office_name ?? "",
+      row.office_name ?? row.office?.office_name ?? null,
+
     sub_office_name:
       row.sub_office_name ??
       row.sub_office?.sub_office_name ??
-      "",
+      null,
+
     category_code:
-      row.category_code ?? row.category?.category_code ?? "",
+      row.category_code ?? row.category?.category_code ?? null,
+
     category_name:
-      row.category_name ?? row.category?.category_name ?? "",
+      row.category_name ?? row.category?.category_name ?? null,
+
     account_code:
-      row.account_code ?? row.account?.account_code ?? "",
+      row.account_code ?? row.account?.account_code ?? null,
+
     account_name:
-      row.account_name ?? row.account?.account_name ?? "",
+      row.account_name ?? row.account?.account_name ?? null,
+
     particulars: row.particulars ?? "",
+
     obligation_amount:
       row.obligation_amount ??
       row.total_allocation ??
       row.total_amount ??
       0,
+
+    pr_count: row.pr_count ?? 0,
+    purchase_requests: Array.isArray(row.purchase_requests)
+      ? row.purchase_requests
+      : [],
   };
 }
 
@@ -240,9 +255,10 @@ export default function DisbursementVouchersPage() {
 
   // ============================================================
   // FETCH AVAILABLE OBRS
+  // EMPTY OBR LIST IS ALLOWED
   // ============================================================
 
-  const fetchObrs = useCallback(async () => {
+  const fetchObrs = useCallback(async (): Promise<OBRRecord[]> => {
     setLoadingObrs(true);
 
     try {
@@ -274,13 +290,10 @@ export default function DisbursementVouchersPage() {
             Number(obr.obligation_amount) > 0
         );
 
+      // An empty OBR list is valid.
       setObrs(records);
 
-      if (!records.length) {
-        throw new Error(
-          "There are no available OBRs for a new disbursement voucher."
-        );
-      }
+      return records;
     } finally {
       setLoadingObrs(false);
     }
@@ -313,15 +326,17 @@ export default function DisbursementVouchersPage() {
       const detail = json.data;
 
       if (!detail || typeof detail !== "object") {
-        throw new Error("The server did not return voucher details.");
+        throw new Error(
+          "The server did not return voucher details."
+        );
       }
 
-      // Trust-remittance DVs do not have OBR items. Normalize them to an
-      // empty array so the existing details/check-assignment components
-      // can safely consume the same detail shape.
+      // Trust-remittance DVs do not have OBR items.
       return {
         ...detail,
-        items: Array.isArray(detail.items) ? detail.items : [],
+        items: Array.isArray(detail.items)
+          ? detail.items
+          : [],
       } as DVDetailRecord;
     },
     []
@@ -385,6 +400,7 @@ export default function DisbursementVouchersPage() {
           .filter((account) => account.id);
 
         setBankAccounts(accounts);
+
         return accounts;
       } finally {
         setLoadingBankAccounts(false);
@@ -414,6 +430,7 @@ export default function DisbursementVouchersPage() {
           text:
             "No registered bank accounts are available for check assignment.",
         });
+
         return;
       }
 
@@ -493,11 +510,14 @@ export default function DisbursementVouchersPage() {
 
     if (!res.ok || !json.success) {
       throw new Error(
-        json.message || json.error || "Unable to save DV."
+        json.message ||
+          json.error ||
+          "Unable to save DV."
       );
     }
 
     setOpen(false);
+
     await fetchRows();
 
     await Swal.fire({
@@ -512,20 +532,25 @@ export default function DisbursementVouchersPage() {
 
   // ============================================================
   // OPEN REGULAR DV MODAL
+  // OPEN EVEN WHEN THERE ARE NO OBRS
   // ============================================================
 
   const openCreate = async () => {
     try {
       await fetchObrs();
+
+      // Always open after a successful API response,
+      // even if the returned OBR array is empty.
       setOpen(true);
     } catch (error) {
-      await Swal.fire(
-        "Unable to load OBRs",
-        error instanceof Error
-          ? error.message
-          : "Request failed.",
-        "info"
-      );
+      await Swal.fire({
+        icon: "error",
+        title: "Unable to load OBRs",
+        text:
+          error instanceof Error
+            ? error.message
+            : "Request failed.",
+      });
     }
   };
 

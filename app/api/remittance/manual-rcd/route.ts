@@ -10,37 +10,24 @@ type JwtPayload = {
   full_name?: string;
 };
 
-type ManualItem = {
-  or_number?: string;
-  receipt_date?: string;
-  payor?: string;
-  payment_mode?: string;
-  amount?: number | string;
-};
-
 type ManualRCDBody = {
+  report_no?: string;
   report_date?: string;
-  reportDate?: string;
   fund_source_id?: string;
+  collector_id?: string;
   date_from?: string;
-  dateFrom?: string;
   date_to?: string;
-  dateTo?: string;
-  items?: ManualItem[];
+  total_collections?: number | string;
 };
 
 /* ============================================================
    DATE VALIDATION
-
-   Avoid local timezone conversion.
-   This prevents Philippines UTC+8 from changing the date.
 ============================================================ */
 
 function normalizeDate(value: unknown): string | null {
   if (typeof value !== "string") return null;
 
   const date = value.trim();
-
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
 
   if (!match) return null;
@@ -67,6 +54,14 @@ function normalizeDate(value: unknown): string | null {
 ============================================================ */
 
 function moneyToCents(value: unknown): number | null {
+  if (
+    value === null ||
+    value === undefined ||
+    String(value).trim() === ""
+  ) {
+    return null;
+  }
+
   const amount = Number(value);
 
   if (!Number.isFinite(amount) || amount <= 0) {
@@ -76,6 +71,10 @@ function moneyToCents(value: unknown): number | null {
   const cents = Math.round(amount * 100);
 
   if (Math.abs(amount * 100 - cents) > 0.000001) {
+    return null;
+  }
+
+  if (!Number.isSafeInteger(cents)) {
     return null;
   }
 
@@ -161,27 +160,50 @@ export async function POST(request: NextRequest) {
 
   /* ==========================================================
      NORMALIZE INPUTS
-
-     Accept snake_case and camelCase date properties.
   ========================================================== */
 
-  const reportDate = normalizeDate(
-    body.report_date ?? body.reportDate
-  );
+  const reportNo = String(body.report_no ?? "").trim();
+
+  const reportDate = normalizeDate(body.report_date);
 
   const fundSourceId = String(
     body.fund_source_id ?? ""
   ).trim();
 
-  const dateFrom = normalizeDate(
-    body.date_from ?? body.dateFrom
+  const collectorId = String(
+    body.collector_id ?? ""
+  ).trim();
+
+  const dateFrom = normalizeDate(body.date_from);
+  const dateTo = normalizeDate(body.date_to);
+
+  const totalCents = moneyToCents(
+    body.total_collections
   );
 
-  const dateTo = normalizeDate(
-    body.date_to ?? body.dateTo
-  );
+  /* ==========================================================
+     VALIDATE REPORT NUMBER
+  ========================================================== */
 
-  const items = body.items;
+  if (!reportNo) {
+    return NextResponse.json(
+      {
+        success: false,
+        message: "Report number is required.",
+      },
+      { status: 400 }
+    );
+  }
+
+  if (reportNo.length > 100) {
+    return NextResponse.json(
+      {
+        success: false,
+        message: "Report number must not exceed 100 characters.",
+      },
+      { status: 400 }
+    );
+  }
 
   /* ==========================================================
      VALIDATE FUND SOURCE
@@ -198,6 +220,20 @@ export async function POST(request: NextRequest) {
   }
 
   /* ==========================================================
+     VALIDATE COLLECTOR
+  ========================================================== */
+
+  if (!collectorId) {
+    return NextResponse.json(
+      {
+        success: false,
+        message: "Collector is required.",
+      },
+      { status: 400 }
+    );
+  }
+
+  /* ==========================================================
      VALIDATE DATES
   ========================================================== */
 
@@ -206,11 +242,6 @@ export async function POST(request: NextRequest) {
       {
         success: false,
         message: "Please provide valid dates.",
-        received: {
-          report_date: body.report_date ?? body.reportDate ?? null,
-          date_from: body.date_from ?? body.dateFrom ?? null,
-          date_to: body.date_to ?? body.dateTo ?? null,
-        },
       },
       { status: 400 }
     );
@@ -227,129 +258,15 @@ export async function POST(request: NextRequest) {
   }
 
   /* ==========================================================
-     VALIDATE COLLECTION ITEMS
+     VALIDATE TOTAL COLLECTIONS
   ========================================================== */
 
-  if (!Array.isArray(items) || items.length === 0) {
+  if (totalCents === null) {
     return NextResponse.json(
       {
         success: false,
-        message: "Add at least one collection item.",
-      },
-      { status: 400 }
-    );
-  }
-
-  if (items.length > 500) {
-    return NextResponse.json(
-      {
-        success: false,
-        message: "A maximum of 500 items is allowed per RCD.",
-      },
-      { status: 400 }
-    );
-  }
-
-  const normalizedItems: {
-    orNumber: string;
-    receiptDate: string;
-    payor: string | null;
-    paymentMode: string;
-    amount: number;
-  }[] = [];
-
-  let totalCents = 0;
-
-  for (let index = 0; index < items.length; index++) {
-    const item = items[index];
-
-    const orNumber = String(
-      item.or_number ?? ""
-    ).trim();
-
-    const receiptDate = normalizeDate(
-      item.receipt_date
-    );
-
-    const payor = String(
-      item.payor ?? ""
-    ).trim();
-
-    const paymentMode = String(
-      item.payment_mode ?? ""
-    ).trim();
-
-    const amountCents = moneyToCents(item.amount);
-
-    if (!orNumber) {
-      return NextResponse.json(
-        {
-          success: false,
-          message: `OR Number is required on item ${index + 1}.`,
-        },
-        { status: 400 }
-      );
-    }
-
-    if (!receiptDate) {
-      return NextResponse.json(
-        {
-          success: false,
-          message: `Invalid receipt date on item ${index + 1}.`,
-        },
-        { status: 400 }
-      );
-    }
-
-    if (
-      receiptDate < dateFrom ||
-      receiptDate > dateTo
-    ) {
-      return NextResponse.json(
-        {
-          success: false,
-          message: `Receipt date on item ${index + 1} must be within the RCD coverage dates.`,
-        },
-        { status: 400 }
-      );
-    }
-
-    if (!paymentMode) {
-      return NextResponse.json(
-        {
-          success: false,
-          message: `Payment mode is required on item ${index + 1}.`,
-        },
-        { status: 400 }
-      );
-    }
-
-    if (amountCents === null) {
-      return NextResponse.json(
-        {
-          success: false,
-          message: `Enter a valid amount greater than zero with no more than two decimal places on item ${index + 1}.`,
-        },
-        { status: 400 }
-      );
-    }
-
-    totalCents += amountCents;
-
-    normalizedItems.push({
-      orNumber,
-      receiptDate,
-      payor: payor || null,
-      paymentMode,
-      amount: amountCents / 100,
-    });
-  }
-
-  if (!Number.isSafeInteger(totalCents)) {
-    return NextResponse.json(
-      {
-        success: false,
-        message: "The total collection amount is too large.",
+        message:
+          "Enter a valid total collection amount greater than zero with no more than two decimal places.",
       },
       { status: 400 }
     );
@@ -361,13 +278,27 @@ export async function POST(request: NextRequest) {
      DATABASE CONNECTION
   ========================================================== */
 
-  const client = await pool.connect();
+  let client;
+
+  try {
+    client = await pool.connect();
+  } catch (error) {
+    console.error("Manual RCD database connection error:", error);
+
+    return NextResponse.json(
+      {
+        success: false,
+        message: "Unable to connect to the database.",
+      },
+      { status: 500 }
+    );
+  }
 
   let transactionStarted = false;
 
   try {
     /* ========================================================
-       GET LOGGED-IN USER
+       VERIFY LOGGED-IN USER
     ======================================================== */
 
     const userResult = await client.query(
@@ -394,6 +325,35 @@ export async function POST(request: NextRequest) {
     }
 
     const loggedInUser = userResult.rows[0];
+
+    /* ========================================================
+       GET SELECTED COLLECTOR
+    ======================================================== */
+
+    const collectorResult = await client.query(
+      `
+        SELECT
+          id,
+          username,
+          full_name
+        FROM users
+        WHERE id = $1
+        LIMIT 1
+      `,
+      [collectorId]
+    );
+
+    if (collectorResult.rows.length === 0) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Selected collector was not found.",
+        },
+        { status: 404 }
+      );
+    }
+
+    const collector = collectorResult.rows[0];
 
     /* ========================================================
        GET FUND SOURCE
@@ -431,77 +391,53 @@ export async function POST(request: NextRequest) {
     ======================================================== */
 
     await client.query("BEGIN");
-
     transactionStarted = true;
 
     /* ========================================================
-       RCD REPORT NUMBER LOCK
-
-       Same advisory lock used by automatic RCD generation.
+       LOCK REPORT NUMBER CHECK
     ======================================================== */
 
-    await client.query(`
-      SELECT pg_advisory_xact_lock(
-        hashtext('RCD_REPORT_NUMBER_GENERATION')
-      )
-    `);
-
-    /* ========================================================
-       GENERATE REPORT NUMBER
-
-       Format:
-       YYMMDD + 5-digit sequence + FUND ACRONYM
-
-       Example:
-       26112400001-GF
-    ======================================================== */
-
-    const now = new Date();
-
-    const yy = String(
-      now.getFullYear()
-    ).slice(-2);
-
-    const mm = String(
-      now.getMonth() + 1
-    ).padStart(2, "0");
-
-    const dd = String(
-      now.getDate()
-    ).padStart(2, "0");
-
-    const datePrefix = `${yy}${mm}${dd}`;
-
-    const sequenceResult = await client.query(
+    await client.query(
       `
-        SELECT
-          COALESCE(
-            MAX(
-              SUBSTRING(report_no FROM 7 FOR 5)::INTEGER
-            ),
-            0
-          ) AS last_sequence
-        FROM rcd_transaction
-        WHERE report_no ~ ('^' || $1 || '[0-9]{5}-')
-      `,
-      [datePrefix]
+        SELECT pg_advisory_xact_lock(
+          hashtext('MANUAL_RCD_REPORT_NUMBER')
+        )
+      `
     );
 
-    const nextSequence =
-      Number(
-        sequenceResult.rows[0]?.last_sequence ?? 0
-      ) + 1;
+    /* ========================================================
+       CHECK DUPLICATE REPORT NUMBER
+    ======================================================== */
 
-    const suffix =
-      String(fundSource.acronym ?? "")
-        .trim()
-        .toUpperCase() || "RPT";
+    const duplicateResult = await client.query(
+      `
+        SELECT id
+        FROM rcd_transaction
+        WHERE LOWER(TRIM(report_no)) = LOWER(TRIM($1))
+        LIMIT 1
+      `,
+      [reportNo]
+    );
 
-    const reportNo =
-      `${datePrefix}${String(nextSequence).padStart(5, "0")}-${suffix}`;
+    if (duplicateResult.rows.length > 0) {
+      await client.query("ROLLBACK");
+      transactionStarted = false;
+
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Report number already exists.",
+        },
+        { status: 409 }
+      );
+    }
 
     /* ========================================================
        CREATE RCD TRANSACTION
+
+       rcd_by = SELECTED COLLECTOR
+
+       No collector_id column is used.
     ======================================================== */
 
     const rcdId = randomUUID();
@@ -550,76 +486,18 @@ export async function POST(request: NextRequest) {
         dateFrom,
         dateTo,
         totalCollections,
-        loggedInUser.id,
+        collector.id,
       ]
     );
 
-    /* ========================================================
-       INSERT RCD ITEMS
-
-       Manual entries are not linked to DIPP transactions
-       or Cash Ticket transactions.
-    ======================================================== */
-
-    const insertedItems = [];
-
-    for (const item of normalizedItems) {
-      const itemId = randomUUID();
-
-      const itemResult = await client.query(
-        `
-          INSERT INTO rcd_items (
-            id,
-            rcd_transaction_id,
-            dipp_transaction_id,
-            or_number,
-            receipt_date,
-            collector_id,
-            payor,
-            payment_mode,
-            amount,
-            created_at,
-            cash_ticket_transaction_id
-          )
-          VALUES (
-            $1,
-            $2,
-            NULL,
-            $3,
-            $4,
-            $5,
-            $6,
-            $7,
-            $8,
-            CURRENT_TIMESTAMP,
-            NULL
-          )
-          RETURNING *
-        `,
-        [
-          itemId,
-          rcdId,
-          item.orNumber,
-          item.receiptDate,
-          loggedInUser.id,
-          item.payor,
-          item.paymentMode,
-          item.amount,
-        ]
-      );
-
-      insertedItems.push(itemResult.rows[0]);
-    }
+    const rcd = rcdResult.rows[0];
 
     /* ========================================================
        COMMIT
     ======================================================== */
 
     await client.query("COMMIT");
-
     transactionStarted = false;
-
-    const rcd = rcdResult.rows[0];
 
     return NextResponse.json(
       {
@@ -634,14 +512,15 @@ export async function POST(request: NextRequest) {
           balance: Number(rcd.balance),
         },
 
-        items: insertedItems.map((item: any) => ({
-          ...item,
-          amount: Number(item.amount),
-        })),
-
         fund_source: fundSource,
 
         collector: {
+          id: collector.id,
+          username: collector.username,
+          full_name: collector.full_name,
+        },
+
+        created_by: {
           id: loggedInUser.id,
           username: loggedInUser.username,
           full_name: loggedInUser.full_name,
@@ -666,10 +545,7 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    console.error(
-      "MANUAL RCD API ERROR:",
-      error
-    );
+    console.error("MANUAL RCD API ERROR:", error);
 
     return NextResponse.json(
       {

@@ -1,14 +1,14 @@
 
 "use client";
 
-import { useMemo, useState } from "react";
-import { generateUUID } from "@/lib/generateUUID";
+import { useEffect, useState } from "react";
 import {
-  Plus,
-  Trash2,
   X,
   Save,
   Loader2,
+  ChevronDown,
+  Check,
+  RefreshCw,
 } from "lucide-react";
 
 type FundSource = {
@@ -18,13 +18,9 @@ type FundSource = {
   acronym: string | null;
 };
 
-type ManualRCDItem = {
+type Collector = {
   id: string;
-  or_number: string;
-  receipt_date: string;
-  payor: string;
-  payment_mode: string;
-  amount: string;
+  full_name: string;
 };
 
 type Props = {
@@ -39,17 +35,9 @@ const today = () => {
   const local = new Date(
     date.getTime() - date.getTimezoneOffset() * 60000
   );
+
   return local.toISOString().slice(0, 10);
 };
-
-const createItem = (): ManualRCDItem => ({
-  id: generateUUID(),
-  or_number: "",
-  receipt_date: today(),
-  payor: "",
-  payment_mode: "CASH",
-  amount: "",
-});
 
 const formatCurrency = (amount: number) =>
   new Intl.NumberFormat("en-PH", {
@@ -60,75 +48,129 @@ const formatCurrency = (amount: number) =>
 
 export default function ManualRCDModal({
   open,
-  fundSources,
+  fundSources = [],
   onClose,
   onCreated,
 }: Props) {
+  const [reportNo, setReportNo] = useState("");
   const [reportDate, setReportDate] = useState(today());
   const [fundSourceId, setFundSourceId] = useState("");
+  const [collectorId, setCollectorId] = useState("");
   const [dateFrom, setDateFrom] = useState(today());
   const [dateTo, setDateTo] = useState(today());
+  const [totalCollection, setTotalCollection] = useState("");
 
-  const [items, setItems] = useState<ManualRCDItem[]>([
-    createItem(),
-  ]);
+  const [collectors, setCollectors] = useState<Collector[]>([]);
+  const [loadingCollectors, setLoadingCollectors] = useState(false);
+  const [collectorError, setCollectorError] = useState("");
+
+  const [collectorDropdownOpen, setCollectorDropdownOpen] =
+    useState(false);
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
-  const total = useMemo(
-    () =>
-      items.reduce(
-        (sum, item) => sum + (Number(item.amount) || 0),
-        0
-      ),
-    [items]
+  const total = Number(totalCollection) || 0;
+
+  const selectedCollector = collectors.find(
+    (collector) => String(collector.id) === String(collectorId)
   );
 
-  const updateItem = (
-    id: string,
-    field: keyof ManualRCDItem,
-    value: string
-  ) => {
-    setItems((previous) =>
-      previous.map((item) =>
-        item.id === id ? { ...item, [field]: value } : item
-      )
-    );
+  // =========================================================
+  // LOAD COLLECTORS
+  // =========================================================
+  const loadCollectors = async () => {
+    try {
+      setLoadingCollectors(true);
+      setCollectorError("");
+
+      const response = await fetch(
+        "/api/remittance/manual-rcd/collector",
+        {
+          method: "GET",
+          credentials: "include",
+          cache: "no-store",
+        }
+      );
+
+      const result = await response.json();
+
+      if (!response.ok || !result.success) {
+        throw new Error(
+          result.message || "Failed to load collectors."
+        );
+      }
+
+      if (!Array.isArray(result.data)) {
+        throw new Error("Invalid collector data returned by the server.");
+      }
+
+      setCollectors(result.data);
+    } catch (err) {
+      console.error("LOAD MANUAL RCD COLLECTORS ERROR:", err);
+
+      setCollectors([]);
+      setCollectorError(
+        err instanceof Error
+          ? err.message
+          : "Unable to load collectors."
+      );
+    } finally {
+      setLoadingCollectors(false);
+    }
   };
 
-  const addItem = () => {
-    setItems((previous) => [...previous, createItem()]);
-  };
+  // LOAD WHEN MODAL OPENS
+  useEffect(() => {
+    if (open) {
+      loadCollectors();
+    }
+  }, [open]);
 
-  const removeItem = (id: string) => {
-    setItems((previous) =>
-      previous.length > 1
-        ? previous.filter((item) => item.id !== id)
-        : previous
-    );
-  };
-
+  // =========================================================
+  // RESET FORM
+  // =========================================================
   const resetForm = () => {
+    setReportNo("");
     setReportDate(today());
     setFundSourceId("");
+    setCollectorId("");
     setDateFrom(today());
     setDateTo(today());
-    setItems([createItem()]);
+    setTotalCollection("");
+    setCollectorDropdownOpen(false);
     setError("");
   };
 
+  // =========================================================
+  // CLOSE MODAL
+  // =========================================================
   const handleClose = () => {
     if (saving) return;
+
     resetForm();
     onClose();
   };
 
+  // =========================================================
+  // SUBMIT MANUAL RCD
+  // =========================================================
   const handleSubmit = async () => {
     setError("");
+    setCollectorDropdownOpen(false);
+
+    if (!reportNo.trim()) {
+      setError("Please enter the report number.");
+      return;
+    }
 
     if (!fundSourceId) {
       setError("Please select a fund source.");
+      return;
+    }
+
+    if (!collectorId) {
+      setError("Please select a collector.");
       return;
     }
 
@@ -142,42 +184,20 @@ export default function ManualRCDModal({
       return;
     }
 
-    if (items.length === 0) {
-      setError("Please add at least one collection item.");
+    if (
+      totalCollection.trim() === "" ||
+      !Number.isFinite(total) ||
+      total <= 0
+    ) {
+      setError("Please enter a valid total collection amount.");
       return;
-    }
-
-    for (let index = 0; index < items.length; index++) {
-      const item = items[index];
-
-      if (!item.or_number.trim()) {
-        setError(`OR Number is required on item ${index + 1}.`);
-        return;
-      }
-
-      if (!item.receipt_date) {
-        setError(`Receipt date is required on item ${index + 1}.`);
-        return;
-      }
-
-      if (!item.payment_mode) {
-        setError(`Payment mode is required on item ${index + 1}.`);
-        return;
-      }
-
-      if (
-        !Number.isFinite(Number(item.amount)) ||
-        Number(item.amount) <= 0
-      ) {
-        setError(`Enter a valid amount on item ${index + 1}.`);
-        return;
-      }
     }
 
     const confirmed = window.confirm(
       `Create this Manual RCD?\n\n` +
-        `Number of collection items: ${items.length}\n` +
-        `Total collections: ${formatCurrency(total)}`
+        `Report Number: ${reportNo.trim()}\n` +
+        `Collector: ${selectedCollector?.full_name ?? ""}\n` +
+        `Total Collections: ${formatCurrency(total)}`
     );
 
     if (!confirmed) return;
@@ -194,26 +214,14 @@ export default function ManualRCDModal({
             "Content-Type": "application/json",
           },
           body: JSON.stringify({
-            // Support both snake_case and camelCase API fields
+            report_no: reportNo.trim(),
             report_date: reportDate,
-            reportDate: reportDate,
-
             fund_source_id: fundSourceId,
-
+            collector_id: collectorId,
             date_from: dateFrom,
-            dateFrom: dateFrom,
-
             date_to: dateTo,
-            dateTo: dateTo,
-
-            items: items.map((item) => ({
-                or_number: item.or_number.trim(),
-                receipt_date: item.receipt_date,
-                payor: item.payor.trim(),
-                payment_mode: item.payment_mode,
-                amount: Number(item.amount),
-            })),
-            }),
+            total_collections: total,
+          }),
         }
       );
 
@@ -227,21 +235,23 @@ export default function ManualRCDModal({
 
       window.alert(
         `Manual RCD successfully created!\n\n` +
-          `RCD Number: ${result.rcd.report_no}\n` +
+          `Report Number: ${
+            result.rcd?.report_no ?? reportNo
+          }\n` +
           `Total Collections: ${formatCurrency(
-            Number(result.rcd.total_collections)
+            Number(result.rcd?.total_collections ?? total)
           )}`
       );
 
       resetForm();
       onClose();
       onCreated();
-    } catch (error) {
-      console.error("MANUAL RCD ERROR:", error);
+    } catch (err) {
+      console.error("MANUAL RCD ERROR:", err);
 
       setError(
-        error instanceof Error
-          ? error.message
+        err instanceof Error
+          ? err.message
           : "Unable to create Manual RCD."
       );
     } finally {
@@ -253,15 +263,15 @@ export default function ManualRCDModal({
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/50 p-2 sm:p-4">
-      <div className="flex max-h-[95vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+      <div className="flex max-h-[95vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
 
         {/* HEADER */}
-
         <div className="flex items-center justify-between border-b border-slate-200 px-4 py-4 sm:px-6">
           <div>
             <h2 className="text-lg font-bold text-slate-800">
               Manual RCD Entry
             </h2>
+
             <p className="mt-1 text-xs text-slate-500">
               Encode collections that were not recorded in the TMS.
             </p>
@@ -278,22 +288,37 @@ export default function ManualRCDModal({
         </div>
 
         {/* BODY */}
-
         <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4 sm:p-6">
 
-          {/* HEADER INFORMATION */}
-
+          {/* RCD INFORMATION */}
           <section>
-            <h3 className="mb-3 text-sm font-bold text-slate-800">
+            <h3 className="mb-4 text-sm font-bold text-slate-800">
               RCD Information
             </h3>
 
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
 
+              {/* REPORT NUMBER */}
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-600">
+                  Report Number *
+                </label>
+
+                <input
+                  value={reportNo}
+                  onChange={(e) => setReportNo(e.target.value)}
+                  disabled={saving}
+                  placeholder="Enter Report Number"
+                  className="h-10 w-full rounded-lg border border-slate-300 px-3 text-sm outline-none focus:border-blue-500"
+                />
+              </div>
+
+              {/* REPORT DATE */}
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-600">
                   Report Date *
                 </label>
+
                 <input
                   type="date"
                   value={reportDate}
@@ -303,10 +328,12 @@ export default function ManualRCDModal({
                 />
               </div>
 
-              <div className="sm:col-span-2">
+              {/* FUND SOURCE */}
+              <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-600">
                   Fund Source *
                 </label>
+
                 <select
                   value={fundSourceId}
                   onChange={(e) => setFundSourceId(e.target.value)}
@@ -314,6 +341,7 @@ export default function ManualRCDModal({
                   className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none focus:border-blue-500"
                 >
                   <option value="">Select Fund Source</option>
+
                   {fundSources.map((fund) => (
                     <option key={fund.id} value={fund.id}>
                       {fund.fundCode} - {fund.fundName}
@@ -322,10 +350,91 @@ export default function ManualRCDModal({
                 </select>
               </div>
 
+              {/* COLLECTOR */}
+              <div className="relative">
+                <label className="mb-1 block text-xs font-semibold text-slate-600">
+                  Collector *
+                </label>
+
+                <button
+                  type="button"
+                  disabled={saving || loadingCollectors}
+                  onClick={() =>
+                    setCollectorDropdownOpen((previous) => !previous)
+                  }
+                  className="flex h-10 w-full items-center justify-between rounded-lg border border-slate-300 bg-white px-3 text-left text-sm outline-none transition hover:border-blue-400 focus:border-blue-500 disabled:bg-slate-100"
+                >
+                  <span
+                    className={
+                      selectedCollector
+                        ? "text-slate-800"
+                        : "text-slate-400"
+                    }
+                  >
+                    {loadingCollectors
+                      ? "Loading collectors..."
+                      : selectedCollector?.full_name ||
+                        "Select Collector"}
+                  </span>
+
+                  {loadingCollectors ? (
+                    <Loader2
+                      size={16}
+                      className="animate-spin text-slate-400"
+                    />
+                  ) : (
+                    <ChevronDown
+                      size={16}
+                      className={`text-slate-500 transition-transform ${
+                        collectorDropdownOpen ? "rotate-180" : ""
+                      }`}
+                    />
+                  )}
+                </button>
+
+                {/* DROPDOWN OPTIONS - ALWAYS DOWNWARD */}
+                {collectorDropdownOpen && (
+                  <div className="absolute left-0 top-full z-[120] mt-1 max-h-56 w-full overflow-y-auto rounded-lg border border-slate-200 bg-white shadow-xl">
+                    {collectors.length === 0 ? (
+                      <div className="px-3 py-3 text-sm text-slate-400">
+                        No collectors available.
+                      </div>
+                    ) : (
+                      collectors.map((collector) => (
+                        <button
+                          key={collector.id}
+                          type="button"
+                          onClick={() => {
+                            setCollectorId(collector.id);
+                            setCollectorDropdownOpen(false);
+                          }}
+                          className={`flex w-full items-center justify-between px-3 py-2.5 text-left text-sm transition hover:bg-blue-50 ${
+                            collectorId === collector.id
+                              ? "bg-blue-50 font-semibold text-blue-700"
+                              : "text-slate-700"
+                          }`}
+                        >
+                          <span>{collector.full_name}</span>
+
+                          {collectorId === collector.id && (
+                            <Check
+                              size={16}
+                              className="text-blue-600"
+                            />
+                          )}
+                        </button>
+                      ))
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* DATE FROM */}
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-600">
                   Date From *
                 </label>
+
                 <input
                   type="date"
                   value={dateFrom}
@@ -335,10 +444,12 @@ export default function ManualRCDModal({
                 />
               </div>
 
+              {/* DATE TO */}
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-600">
                   Date To *
                 </label>
+
                 <input
                   type="date"
                   value={dateTo}
@@ -349,168 +460,52 @@ export default function ManualRCDModal({
               </div>
 
             </div>
-          </section>
 
-          {/* COLLECTION ITEMS */}
+            {/* COLLECTOR LOAD ERROR */}
+            {collectorError && (
+              <div className="mt-3 flex items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                <span>{collectorError}</span>
 
-          <section>
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h3 className="text-sm font-bold text-slate-800">
-                  Collection Details
-                </h3>
-                <p className="mt-1 text-xs text-slate-500">
-                  Add each official receipt as a separate item.
-                </p>
-              </div>
-
-              <button
-                type="button"
-                onClick={addItem}
-                disabled={saving}
-                className="inline-flex h-9 items-center gap-2 rounded-lg bg-blue-600 px-3 text-xs font-semibold text-white transition hover:bg-blue-700 disabled:opacity-50"
-              >
-                <Plus size={15} />
-                Add Collection
-              </button>
-            </div>
-
-            <div className="space-y-3">
-              {items.map((item, index) => (
-                <div
-                  key={item.id}
-                  className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 sm:p-4"
+                <button
+                  type="button"
+                  onClick={loadCollectors}
+                  disabled={loadingCollectors}
+                  className="inline-flex shrink-0 items-center gap-1 font-semibold hover:underline disabled:opacity-50"
                 >
-                  <div className="mb-3 flex items-center justify-between">
-                    <span className="text-xs font-bold text-slate-700">
-                      Collection #{index + 1}
-                    </span>
+                  <RefreshCw size={13} />
+                  Retry
+                </button>
+              </div>
+            )}
+          </section>
 
-                    <button
-                      type="button"
-                      onClick={() => removeItem(item.id)}
-                      disabled={saving || items.length === 1}
-                      title="Remove item"
-                      className="rounded-lg p-2 text-red-500 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-30"
-                    >
-                      <Trash2 size={16} />
-                    </button>
-                  </div>
+          {/* TOTAL COLLECTION */}
+          <section>
+            <div className="rounded-xl border border-blue-200 bg-blue-50/60 p-5">
+              <label className="mb-2 block text-sm font-bold text-slate-700">
+                Total Collection (₱) *
+              </label>
 
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+              <input
+                type="number"
+                min="0.01"
+                step="0.01"
+                value={totalCollection}
+                onChange={(e) =>
+                  setTotalCollection(e.target.value)
+                }
+                disabled={saving}
+                placeholder="Enter total collection amount"
+                className="h-14 w-full rounded-lg border border-blue-200 bg-white px-4 text-right text-2xl font-bold tabular-nums text-blue-700 outline-none focus:border-blue-500"
+              />
 
-                    <div>
-                      <label className="mb-1 block text-xs font-medium text-slate-600">
-                        OR Number *
-                      </label>
-                      <input
-                        value={item.or_number}
-                        onChange={(e) =>
-                          updateItem(item.id, "or_number", e.target.value)
-                        }
-                        disabled={saving}
-                        placeholder="OR Number"
-                        className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none focus:border-blue-500"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="mb-1 block text-xs font-medium text-slate-600">
-                        Receipt Date *
-                      </label>
-                      <input
-                        type="date"
-                        value={item.receipt_date}
-                        onChange={(e) =>
-                          updateItem(item.id, "receipt_date", e.target.value)
-                        }
-                        disabled={saving}
-                        className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none focus:border-blue-500"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="mb-1 block text-xs font-medium text-slate-600">
-                        Payor
-                      </label>
-                      <input
-                        value={item.payor}
-                        onChange={(e) =>
-                          updateItem(item.id, "payor", e.target.value)
-                        }
-                        disabled={saving}
-                        placeholder="Payor name"
-                        className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none focus:border-blue-500"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="mb-1 block text-xs font-medium text-slate-600">
-                        Payment Mode *
-                      </label>
-                      <select
-                        value={item.payment_mode}
-                        onChange={(e) =>
-                          updateItem(item.id, "payment_mode", e.target.value)
-                        }
-                        disabled={saving}
-                        className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none focus:border-blue-500"
-                      >
-                        <option value="CASH">Cash</option>
-                        <option value="CHECK">Check</option>
-                        <option value="BANK TRANSFER">Bank Transfer</option>
-                        <option value="OTHER">Other</option>
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="mb-1 block text-xs font-medium text-slate-600">
-                        Amount *
-                      </label>
-                      <input
-                        type="number"
-                        min="0.01"
-                        step="0.01"
-                        value={item.amount}
-                        onChange={(e) =>
-                          updateItem(item.id, "amount", e.target.value)
-                        }
-                        disabled={saving}
-                        placeholder="0.00"
-                        className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-right text-sm font-semibold outline-none focus:border-blue-500"
-                      />
-                    </div>
-
-                  </div>
-                </div>
-              ))}
+              <p className="mt-2 text-xs text-slate-500">
+                Enter the total collection amount for this RCD report.
+              </p>
             </div>
           </section>
 
-          {/* TOTAL */}
-
-          <div className="flex flex-col gap-2 rounded-xl border border-blue-100 bg-blue-50/60 p-4 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <p className="text-xs font-semibold text-slate-500">
-                Total Collection Items
-              </p>
-              <p className="text-lg font-bold text-slate-800">
-                {items.length}
-              </p>
-            </div>
-
-            <div className="sm:text-right">
-              <p className="text-xs font-semibold text-slate-500">
-                Total Collections
-              </p>
-              <p className="text-2xl font-bold tabular-nums text-blue-700">
-                {formatCurrency(total)}
-              </p>
-            </div>
-          </div>
-
-          {/* ERROR */}
-
+          {/* SUBMISSION ERROR */}
           {error && (
             <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
               {error}
@@ -519,8 +514,8 @@ export default function ManualRCDModal({
         </div>
 
         {/* FOOTER */}
-
         <div className="flex flex-col-reverse gap-2 border-t border-slate-200 bg-white px-4 py-4 sm:flex-row sm:justify-end sm:px-6">
+
           <button
             type="button"
             onClick={handleClose}
@@ -533,7 +528,12 @@ export default function ManualRCDModal({
           <button
             type="button"
             onClick={handleSubmit}
-            disabled={saving || total <= 0}
+            disabled={
+              saving ||
+              total <= 0 ||
+              loadingCollectors ||
+              collectors.length === 0
+            }
             className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-blue-600 px-5 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {saving ? (
