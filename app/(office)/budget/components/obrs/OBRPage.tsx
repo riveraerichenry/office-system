@@ -158,7 +158,6 @@ export default function OBRPage() {
       setShowForm(false);
       setSuccess("OBR saved successfully.");
 
-      // Reload OBRs and PR remaining balances.
       await loadData();
     } catch (err) {
       setError(
@@ -211,7 +210,11 @@ export default function OBRPage() {
     () =>
       records.reduce(
         (sum, record) =>
-          sum + Number(record.total_allocation || 0),
+          sum +
+          (record.purchase_requests || []).reduce(
+            (prSum, pr) => prSum + Number(pr.amount || 0),
+            0
+          ),
         0
       ),
     [records]
@@ -233,6 +236,7 @@ export default function OBRPage() {
 
   return (
     <main className="min-h-screen bg-[#F5F7F9] p-4 md:p-6">
+
       {/* PAGE HEADER */}
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -266,6 +270,7 @@ export default function OBRPage() {
 
       {/* SUMMARY CARDS */}
       <div className="mb-5 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+
         <SummaryCard
           label="Total OBR Records"
           value={records.length.toLocaleString("en-PH")}
@@ -283,6 +288,7 @@ export default function OBRPage() {
           value={peso(totalAllocation)}
           icon={<Wallet size={19} />}
         />
+
       </div>
 
       {/* SUCCESS MESSAGE */}
@@ -317,6 +323,7 @@ export default function OBRPage() {
 
       {/* OBR TABLE */}
       <section className="overflow-hidden rounded-lg border border-[#DCE3E9] bg-white">
+
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 p-4">
           <div>
             <h2 className="font-semibold text-slate-800">
@@ -357,6 +364,7 @@ export default function OBRPage() {
           records={filteredRecords}
           loading={loading}
         />
+
       </section>
 
       {/* OBR FORM MODAL */}
@@ -375,6 +383,7 @@ export default function OBRPage() {
           onSave={handleSave}
         />
       )}
+
     </main>
   );
 }
@@ -394,6 +403,7 @@ function SummaryCard({
 }) {
   return (
     <div className="flex items-center gap-3 rounded-lg border border-[#DCE3E9] bg-white p-4">
+
       <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-[#EDF3F7] text-[#6689A5]">
         {icon}
       </div>
@@ -407,6 +417,7 @@ function SummaryCard({
           {value}
         </p>
       </div>
+
     </div>
   );
 }
