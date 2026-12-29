@@ -1112,17 +1112,24 @@ export default function OfficialReceiptDetailsModal({
                 "/api/dipp/ctc-items/update",
                 {
                     transaction_id: header.id,
-                    items: editableCTCItems.map((item) => ({
-                        ...item,
-                        ctc_type: item.id
-                            ? item.ctc_type
-                            : (
-                                ["CTC-C", "CTCC", "CTC-CORPORATION", "CTC CORPORATION"]
-                                    .includes(String(header.form_code || "").toUpperCase())
-                                    ? "CORPORATION"
-                                    : "INDIVIDUAL"
-                            ),
-                    })),
+                    items: editableCTCItems.map((item) => {
+                        const formCode = String(header.form_code || "").toUpperCase();
+
+                        let ctcType = item.ctc_type;
+
+                        if (["CTC-I", "CTCI", "CTC-INDIVIDUAL", "CTC INDIVIDUAL"].includes(formCode)) {
+                            ctcType = "CTC-I";
+                        } else if (
+                            ["CTC-C", "CTCC", "CTC-CORPORATION", "CTC CORPORATION"].includes(formCode)
+                        ) {
+                            ctcType = "CTC-C";
+                        }
+
+                        return {
+                            ...item,
+                            ctc_type: ctcType || "INDIVIDUAL",
+                        };
+                    }),
                 }
             );
 

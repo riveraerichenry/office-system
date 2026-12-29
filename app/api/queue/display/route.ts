@@ -1,169 +1,139 @@
 
 import { NextResponse } from "next/server";
 import { pool } from "@/lib/db";
-import { getActiveQueueSession } from "@/lib/queue-session";
 import { getPhilippineDate } from "@/lib/queue-date";
+
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+
+type QueueGroup = "BR" | "GC";
+type QueueType = "REGULAR" | "PRIORITY";
+
+function formatQueueNumber(
+    type: QueueType,
+    number: number
+): string {
+    const formatted = String(number).padStart(3, "0");
+
+    return type === "PRIORITY"
+        ? `S-${formatted}`
+        : formatted;
+}
+
+function getGroupLabel(group: QueueGroup): string {
+    const labels: Record<QueueGroup, string> = {
+        BR: "BUSINESS / RPT",
+        GC: "GENERAL / CEDULA",
+    };
+
+    return labels[group];
+}
+
+function getQueueTypeLabel(type: QueueType): string {
+    return type === "PRIORITY"
+        ? "SENIOR / PWD"
+        : "REGULAR";
+}
+
+function formatRecord(row: Record<string, any>) {
+    const group = row.queue_group as QueueGroup;
+    const type = row.queue_type as QueueType;
+
+    return {
+        ...row,
+        queue_number: Number(row.queue_number),
+        window_number: Number(row.window_number),
+
+        formatted_number: formatQueueNumber(
+            type,
+            Number(row.queue_number)
+        ),
+
+        queue_group_label: getGroupLabel(group),
+        queue_type_label: getQueueTypeLabel(type),
+    };
+}
 
 export async function GET() {
     const queueDate = getPhilippineDate();
-    const client = await pool.connect();
 
     try {
-        await client.query("BEGIN");
-
-        await client.query(
-            "SELECT pg_advisory_xact_lock(782341)"
-        );
-
-        const session = await getActiveQueueSession(client);
-
-        const currentResult = await client.query(
+        // Retrieve the latest queue call events.
+        const callsResult = await pool.query(
             `
             SELECT
-                id,
-                queue_number,
-                collector_id,
-                collector_name,
-                call_type,
-                window_number,
-                called_at
-            FROM queue_records
-            WHERE queue_date = $1
-              AND session_id = $2
-              AND call_type IN ('NEXT', 'RECALL')
-            ORDER BY called_at DESC, id DESC
-            LIMIT 1
+                qr.id,
+                qr.queue_date,
+                qr.queue_number,
+                qr.collector_id,
+                qr.collector_name,
+                qr.call_type,
+                qr.called_at,
+                qr.window_number,
+                qr.session_id,
+                qr.queue_type,
+                qr.queue_group,
+                qs.session_number
+            FROM queue_records qr
+            INNER JOIN queue_sessions qs
+                ON qs.id = qr.session_id
+            WHERE qr.queue_date = $1
+              AND qr.queue_group IN ('BR', 'GC')
+              AND qr.queue_type IN ('REGULAR', 'PRIORITY')
+              AND qr.call_type IN ('NEXT', 'RECALL')
+            ORDER BY qr.called_at DESC, qr.id DESC
+            LIMIT 20
             `,
-            [queueDate, session.id]
+            [queueDate]
         );
 
-        const highestResult = await client.query(
+        const recentCalls = callsResult.rows.map(formatRecord);
+
+        const latest = recentCalls[0] ?? null;
+
+        // Count actual NEXT events only.
+        // RECALL events are not counted as new numbers.
+        const totalResult = await pool.query(
             `
-            SELECT COALESCE(MAX(queue_number), 0) AS highest_number
+            SELECT COUNT(*) AS total_today
             FROM queue_records
             WHERE queue_date = $1
-              AND session_id = $2
+              AND queue_group IN ('BR', 'GC')
+              AND queue_type IN ('REGULAR', 'PRIORITY')
               AND call_type = 'NEXT'
             `,
-            [queueDate, session.id]
+            [queueDate]
         );
 
-        const totalResult = await client.query(
-            `
-            SELECT COUNT(*) AS total_issued
-            FROM queue_records
-            WHERE queue_date = $1
-              AND session_id = $2
-              AND call_type = 'NEXT'
-            `,
-            [queueDate, session.id]
-        );
-
-        const collectorsResult = await client.query(
-            `
-            SELECT DISTINCT ON (collector_id)
-                collector_id,
-                collector_name,
-                queue_number,
-                called_at
-            FROM queue_records
-            WHERE queue_date = $1
-              AND session_id = $2
-              AND call_type = 'NEXT'
-            ORDER BY collector_id, called_at DESC, id DESC
-            `,
-            [queueDate, session.id]
-        );
-
-        const recentResult = await client.query(
-            `
-            SELECT
-                id,
-                queue_number,
-                collector_id,
-                collector_name,
-                call_type,
-                window_number,
-                called_at
-            FROM queue_records
-            WHERE queue_date = $1
-              AND session_id = $2
-              AND call_type IN ('NEXT', 'RECALL')
-            ORDER BY called_at DESC, id DESC
-            LIMIT 15
-            `,
-            [queueDate, session.id]
-        );
-
-        await client.query("COMMIT");
-
-        const current = currentResult.rows[0] ?? null;
-
-        const highestNumber = Number(
-            highestResult.rows[0].highest_number
-        );
-
-        const totalIssued = Number(
-            totalResult.rows[0].total_issued
-        );
-
-        const formatQueue = (number: number) =>
-            String(number).padStart(3, "0");
-
-        return NextResponse.json({
-            success: true,
-            queue_date: queueDate,
-
-            session: {
-                id: session.id,
-                session_number: session.session_number,
+        return NextResponse.json(
+            {
+                success: true,
+                queue_date: queueDate,
+                latest,
+                latest_call: latest,
+                current: latest,
+                recent_calls: recentCalls,
+                total_today: Number(
+                    totalResult.rows[0].total_today
+                ),
             },
+            {
+                headers: {
+                    "Cache-Control":
+                        "no-store, no-cache, must-revalidate",
+                },
+            }
+        );
 
-            current: current
-                ? {
-                    ...current,
-                    queue_number: Number(current.queue_number),
-                    formatted_queue_number: formatQueue(
-                        Number(current.queue_number)
-                    ),
-                    window_number: Number(current.window_number),
-                }
-                : null,
-
-            highest_number: highestNumber,
-            formatted_highest_number: formatQueue(highestNumber),
-            total_issued: totalIssued,
-
-            collectors: collectorsResult.rows.map((item) => ({
-                ...item,
-                queue_number: Number(item.queue_number),
-                formatted_queue_number: formatQueue(
-                    Number(item.queue_number)
-                ),
-            })),
-
-            recent_calls: recentResult.rows.map((item) => ({
-                ...item,
-                queue_number: Number(item.queue_number),
-                formatted_queue_number: formatQueue(
-                    Number(item.queue_number)
-                ),
-                window_number: Number(item.window_number),
-            })),
-        });
     } catch (error) {
-        await client.query("ROLLBACK");
-
         console.error("QUEUE DISPLAY ERROR:", error);
 
         return NextResponse.json(
             {
                 success: false,
-                message: "Failed to retrieve queue display.",
+                message: "Failed to load queue display.",
             },
             { status: 500 }
         );
-    } finally {
-        client.release();
     }
 }

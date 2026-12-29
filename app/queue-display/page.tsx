@@ -4,10 +4,17 @@
 import { useEffect, useRef, useState } from "react";
 import { Maximize, Volume2, VolumeX } from "lucide-react";
 
+type QueueGroup = "BR" | "GC" | "A";
+type QueueType = "REGULAR" | "PRIORITY";
+
 type QueueCall = {
   id?: number;
   queue_number: number;
   formatted_number?: string;
+  queue_type?: QueueType;
+  queue_group?: QueueGroup;
+  queue_group_label?: string;
+  queue_type_label?: string;
   collector_id?: string;
   collector_name: string;
   window_number: number;
@@ -39,8 +46,90 @@ function formatQueueNumber(number: number) {
   return String(number).padStart(3, "0");
 }
 
+function getFormattedNumber(call: QueueCall) {
+  return (
+    call.formatted_number ??
+    `${call.queue_type === "PRIORITY" ? "S-" : ""}${
+      call.queue_group ?? ""
+    }-${formatQueueNumber(call.queue_number)}`
+  );
+}
+
+function getQueueGroupLabel(call: QueueCall) {
+  if (call.queue_group_label) {
+    return call.queue_group_label;
+  }
+
+  switch (call.queue_group) {
+    case "BR":
+      return "BUSINESS / RPT";
+    case "GC":
+      return "GENERAL / CEDULA";
+    case "A":
+      return "ALL TRANSACTIONS";
+    default:
+      return "QUEUE";
+  }
+}
+
+function getQueueTypeLabel(call: QueueCall) {
+  return call.queue_type === "PRIORITY"
+    ? "SENIOR / PWD"
+    : "REGULAR";
+}
+
+function getQueueTypeClass(call: QueueCall) {
+  return call.queue_type === "PRIORITY"
+    ? "bg-amber-100 text-amber-800 border-amber-300"
+    : "bg-blue-100 text-blue-800 border-blue-200";
+}
+
+function getQueueGroupClass(call: QueueCall) {
+  switch (call.queue_group) {
+    case "BR":
+      return "bg-orange-100 text-orange-800 border-orange-300";
+    case "GC":
+      return "bg-blue-100 text-blue-800 border-blue-300";
+    case "A":
+      return "bg-purple-100 text-purple-800 border-purple-300";
+    default:
+      return "bg-gray-100 text-gray-700 border-gray-300";
+  }
+}
+
 function getCallKey(call: QueueCall) {
-  return `${call.queue_number}-${call.called_at}-${call.window_number}`;
+  return [
+    call.id ?? "",
+    call.queue_group ?? "",
+    call.queue_type ?? "REGULAR",
+    call.queue_number,
+    call.called_at,
+    call.window_number,
+  ].join("-");
+}
+
+/* =========================================================
+   VOICE HELPERS
+========================================================= */
+
+function getSpokenQueueNumber(call: QueueCall) {
+  return getFormattedNumber(call)
+    .replace(/-/g, " ")
+    .split("")
+    .join(" ");
+}
+
+function getSpokenGroup(call: QueueCall) {
+  switch (call.queue_group) {
+    case "BR":
+      return "Business and Real Property Tax";
+    case "GC":
+      return "General Services and Community Tax Certificate";
+    case "A":
+      return "All Transactions";
+    default:
+      return "Queue";
+  }
 }
 
 /* =========================================================
@@ -87,11 +176,11 @@ function playDingDong(audioContext: AudioContext) {
 
   const now = audioContext.currentTime;
 
-  // DING - two harmonics
+  // DING
   playTone(880, now, 0.5, 0.5);
   playTone(1320, now, 0.4, 0.25);
 
-  // DONG - lower two harmonics
+  // DONG
   playTone(659.25, now + 0.55, 0.65, 0.5);
   playTone(987.75, now + 0.55, 0.5, 0.25);
 }
@@ -106,20 +195,20 @@ function announceQueue(
 ) {
   if (!("speechSynthesis" in window)) return;
 
-  // Stop any previous voice
   window.speechSynthesis.cancel();
 
-  // Play chime
   playDingDong(audioContext);
 
-  const queueNumber = formatQueueNumber(
-    call.queue_number
-  )
-    .split("")
-    .join(" ");
+  const queueType =
+    call.queue_type === "PRIORITY"
+      ? "Senior or P W D"
+      : "Regular";
+
+  const group = getSpokenGroup(call);
+  const queueNumber = getSpokenQueueNumber(call);
 
   const announcement = new SpeechSynthesisUtterance(
-    `Queue number ${queueNumber}. Please proceed to window ${call.window_number}.`
+    `${group}. ${queueType} queue. Number ${queueNumber}. Please proceed to window ${call.window_number}.`
   );
 
   announcement.lang = "en-US";
@@ -127,7 +216,6 @@ function announceQueue(
   announcement.pitch = 1;
   announcement.volume = 1;
 
-  // Speak after the chime
   setTimeout(() => {
     window.speechSynthesis.speak(announcement);
   }, 1400);
@@ -140,9 +228,6 @@ function announceQueue(
 export default function QueueDisplayPage() {
   const [data, setData] = useState<QueueDisplayData | null>(null);
 
-  // IMPORTANT:
-  // Initialize clock values as empty strings to prevent
-  // server/client hydration mismatch.
   const [timeString, setTimeString] = useState("");
   const [dateString, setDateString] = useState("");
 
@@ -178,7 +263,6 @@ export default function QueueDisplayPage() {
       );
     };
 
-    // Initial update after hydration
     updateClock();
 
     const timer = setInterval(updateClock, 1000);
@@ -230,14 +314,14 @@ export default function QueueDisplayPage() {
           latest: latestCall,
         });
 
-        /* =================================================
+        /* =============================================
            NEW CALL DETECTION
-        ================================================= */
+        ============================================= */
 
         if (latestCall) {
           const callKey = getCallKey(latestCall);
 
-          // Initial load: don't announce old calls
+          // Initial load: don't announce old calls.
           if (!initializedRef.current) {
             lastAnnouncedCallRef.current = callKey;
             initializedRef.current = true;
@@ -267,10 +351,7 @@ export default function QueueDisplayPage() {
 
     fetchQueue();
 
-    const interval = setInterval(
-      fetchQueue,
-      3000
-    );
+    const interval = setInterval(fetchQueue, 3000);
 
     return () => {
       mounted = false;
@@ -297,7 +378,6 @@ export default function QueueDisplayPage() {
     sortedCalls[0] ??
     null;
 
-  // Latest 4 call events globally
   const latestFourCalls = sortedCalls.slice(0, 4);
 
   /* =========================================================
@@ -341,7 +421,6 @@ export default function QueueDisplayPage() {
 
       const audioContext = audioContextRef.current;
 
-      // Unlock audio
       if (audioContext.state !== "running") {
         await audioContext.resume();
       }
@@ -351,10 +430,10 @@ export default function QueueDisplayPage() {
         return;
       }
 
-      // TEST DING-DONG
+      // Test chime.
       playDingDong(audioContext);
 
-      // TEST VOICE
+      // Test voice.
       const testSpeech =
         new SpeechSynthesisUtterance(
           "Queue announcement system ready."
@@ -414,13 +493,10 @@ export default function QueueDisplayPage() {
 
           {/* TIME + DATE */}
           <div className="min-w-0 flex-1 text-center">
-
-            {/* TIME */}
             <p className="mt-1 text-sm font-bold text-slate-700 md:text-5xl">
               {timeString}
             </p>
 
-            {/* DATE / DAY */}
             <p className="text-xs font-semibold text-slate-500 md:text-3xl">
               {dateString}
             </p>
@@ -446,9 +522,7 @@ export default function QueueDisplayPage() {
               )}
 
               <span className="hidden md:inline">
-                {audioEnabled
-                  ? "VOICE ON"
-                  : ""}
+                {audioEnabled ? "VOICE ON" : ""}
               </span>
             </button>
 
@@ -466,84 +540,90 @@ export default function QueueDisplayPage() {
         {/* MAIN CONTENT */}
         <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-hidden lg:grid-cols-12 lg:gap-5">
 
-          {/* LEFT PANEL */}
-          <section className="flex min-h-0 flex-col overflow-hidden lg:col-span-8">
+          {/* CURRENT NUMBER - LEFT COLUMN */}
+          <section className="flex min-h-0 flex-col overflow-hidden lg:col-span-7">
 
-            {/* NOW SERVING */}
             <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-3xl border-2 border-emerald-100 bg-white shadow-sm">
 
               {/* TITLE */}
-              <div className="shrink-0 bg-emerald-700 px-4 py-3 text-center md:px-8 md:py-5">
+              <div className="shrink-0 bg-emerald-700 px-4 py-3 text-center md:py-5">
                 <h2 className="text-2xl font-black uppercase tracking-widest text-white md:text-5xl">
                   NOW SERVING
                 </h2>
               </div>
 
-              {/* NUMBER */}
+              {/* CURRENT NUMBER */}
               <div className="flex min-h-0 flex-1 items-center justify-center bg-white px-3 py-4">
-                <div className="text-center">
-                  <div className="font-black leading-none tracking-tight text-orange-500 [font-variant-numeric:tabular-nums] text-[clamp(5rem,18vw,18rem)]">
+                <div className="w-full text-center">
+
+                  <div className="break-all font-black leading-none tracking-tight text-orange-500 [font-variant-numeric:tabular-nums] text-[clamp(7rem,16vw,18rem)]">
                     {latestCall
-                      ? formatQueueNumber(
-                          latestCall.queue_number
-                        )
+                      ? getFormattedNumber(latestCall)
                       : "---"}
                   </div>
 
-                  <p className="mt-2 text-lg font-bold uppercase tracking-widest text-gray-400 md:mt-4 md:text-3xl">
-                    Queue Number
-                  </p>
+                  {latestCall && (
+                    <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+
+                      <span
+                        className={`rounded-full border px-4 py-2 text-sm font-black md:text-xl ${getQueueGroupClass(latestCall)}`}
+                      >
+                        {getQueueGroupLabel(latestCall)}
+                      </span>
+
+                      <span
+                        className={`rounded-full border px-4 py-2 text-sm font-black md:text-xl ${getQueueTypeClass(latestCall)}`}
+                      >
+                        {getQueueTypeLabel(latestCall)}
+                      </span>
+
+                    </div>
+                  )}
+
+                 
+
                 </div>
               </div>
 
-              {/* PROCEED PANEL */}
-              <div className="shrink-0 bg-emerald-700 px-4 py-4 text-white md:px-8 md:py-8">
+              {/* WINDOW AND COLLECTOR */}
+              <div className="shrink-0 bg-emerald-700 px-4 py-5 text-center text-white md:px-8 md:py-8">
 
-                <div className="flex flex-col items-center justify-center gap-3 text-center md:flex-row md:justify-between md:gap-6">
+                <p className="text-3xl font-black uppercase md:text-6xl">
+                  {latestCall
+                    ? `WINDOW ${latestCall.window_number}`
+                    : "---"}
+                </p>
 
-                  <div className="flex w-full flex-col items-center justify-center text-center">
+                <p className="mt-3 truncate text-xl font-bold md:text-4xl">
+                  {latestCall?.collector_name
+                    ?.split(" ")[0]
+                    .toUpperCase() ?? "---"}
+                </p>
 
-                    {/* WINDOW */}
-                    <p className="text-2xl font-black uppercase md:text-5xl">
-                      {latestCall
-                        ? `WINDOW ${latestCall.window_number}`
-                        : "---"}
-                    </p>
-
-                  </div>
-                </div>
-
-                {/* COLLECTOR */}
-                <div className="min-w-0 flex-1 text-center">
-                  <p className="truncate text-lg font-bold md:text-6xl">
-                    {latestCall?.collector_name
-                      ?.split(" ")[0]
-                      .toUpperCase() ?? "---"}
-                  </p>
-                </div>
               </div>
             </div>
 
             {/* INSTRUCTION */}
-            <div className="mt-3 shrink-0 rounded-2xl bg-orange-500 px-4 py-3 text-center md:mt-5 md:px-8 md:py-5">
-              <p className="text-sm font-black uppercase tracking-wide text-white md:text-2xl">
-                Please wait for the number to be called and proceed to your assigned window.
+            <div className="mt-3 shrink-0 rounded-2xl bg-orange-500 px-4 py-3 text-center md:mt-5 md:py-5">
+              <p className="text-sm font-black uppercase tracking-wide text-white md:text-xl">
+                Please wait for your number to be called and proceed to your assigned window.
               </p>
             </div>
+
           </section>
 
-          {/* RIGHT PANEL */}
-          <section className="flex min-h-0 flex-col overflow-hidden lg:col-span-4">
+          {/* LATEST CALLS - RIGHT COLUMN */}
+          <section className="flex min-h-0 flex-col overflow-hidden lg:col-span-5">
 
             {/* TITLE */}
             <div className="mb-3 shrink-0 rounded-2xl bg-orange-500 px-3 py-3 text-center md:mb-4 md:py-4">
               <h2 className="text-xl font-black uppercase tracking-wider text-white md:text-3xl">
-                Latest Calls
+                LATEST CALLS
               </h2>
             </div>
 
-            {/* FOUR LATEST CALLS */}
-            <div className="grid min-h-0 flex-1 grid-cols-2 grid-rows-2 gap-2 overflow-hidden md:gap-4">
+            {/* FOUR ROWS */}
+            <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-4 gap-2 overflow-hidden md:gap-3">
 
               {latestFourCalls.map((call, index) => {
                 const isLatest = index === 0;
@@ -551,44 +631,75 @@ export default function QueueDisplayPage() {
                 return (
                   <div
                     key={getCallKey(call)}
-                    className={`flex min-h-0 flex-col items-center justify-center overflow-hidden rounded-2xl border-2 p-2 text-center md:rounded-3xl md:p-4 ${
+                    className={`grid min-h-0 grid-cols-[1fr_0.8fr_1fr] items-center gap-2 overflow-hidden rounded-2xl border-2 px-3 py-2 md:rounded-3xl md:px-5 md:py-3 ${
                       isLatest
                         ? "border-emerald-500 bg-emerald-700 text-white shadow-lg"
                         : "border-gray-200 bg-gray-50 text-gray-800"
                     }`}
                   >
-                    <p
-                      className={`text-xs font-black uppercase tracking-widest md:text-xl ${
-                        isLatest
-                          ? "text-emerald-100"
-                          : "text-gray-400"
-                      }`}
-                    >
-                      WINDOW {call.window_number}
-                    </p>
 
-                    <div className="my-1 font-black leading-none tracking-tight [font-variant-numeric:tabular-nums] text-[clamp(2.5rem,7vw,6rem)]">
-                      {formatQueueNumber(
-                        call.queue_number
-                      )}
+                    {/* QUEUE NUMBER - LEFT */}
+                    <div className="min-w-0">
+                      <div className="break-all font-black leading-none tracking-tight [font-variant-numeric:tabular-nums] text-[clamp(1.8rem,4vw,4rem)]">
+                        {getFormattedNumber(call)}
+                      </div>
+
+                      <div className="mt-2 flex flex-wrap gap-1">
+
+                        <span
+                          className={`rounded-full border px-2 py-1 text-[9px] font-black md:text-xs ${getQueueGroupClass(call)}`}
+                        >
+                          {getQueueGroupLabel(call)}
+                        </span>
+
+                        <span
+                          className={`rounded-full border px-2 py-1 text-[9px] font-black md:text-xs ${getQueueTypeClass(call)}`}
+                        >
+                          {getQueueTypeLabel(call)}
+                        </span>
+
+                      </div>
                     </div>
 
-                    <p
-                      className={`max-w-full truncate text-sm font-black md:text-4xl ${
-                        isLatest
-                          ? "text-emerald-100"
-                          : "text-gray-500"
-                      }`}
-                    >
-                      {call.collector_name
-                        .split(" ")[0]
-                        .toUpperCase()}
-                    </p>
+                    {/* WINDOW NUMBER - CENTER */}
+                    <div className="flex flex-col items-center justify-center text-center">
+                      <p
+                        className={`text-sm font-black uppercase tracking-wider md:text-xl ${
+                          isLatest
+                            ? "text-emerald-100"
+                            : "text-gray-400"
+                        }`}
+                      >
+                        WINDOW
+                      </p>
+
+                      <p className="text-5xl font-black leading-none md:text-7xl">
+                        {call.window_number}
+                      </p>
+                    </div>
+
+                    {/* COLLECTOR NAME - RIGHT */}
+                    <div className="min-w-0 text-right">
+                      <p
+                        className={`mb-1 text-xs font-bold uppercase tracking-wider md:text-base ${
+                          isLatest
+                            ? "text-emerald-100"
+                            : "text-gray-400"
+                        }`}
+                      >
+                        COLLECTOR
+                      </p>
+
+                      <p className="break-words text-xl font-black uppercase leading-tight md:text-3xl">
+                        {call.collector_name?.trim().split(/\s+/)[0] || "---"}
+                      </p>
+                    </div>
+
                   </div>
                 );
               })}
 
-              {/* EMPTY CARDS */}
+              {/* EMPTY ROWS */}
               {Array.from(
                 {
                   length: Math.max(
@@ -599,46 +710,18 @@ export default function QueueDisplayPage() {
                 (_, index) => (
                   <div
                     key={`empty-${index}`}
-                    className="flex min-h-0 items-center justify-center rounded-2xl border-2 border-dashed border-gray-200 bg-gray-50 md:rounded-3xl"
+                    className="flex min-h-0 items-center justify-center rounded-2xl border-2 border-dashed border-gray-200 bg-gray-50"
                   >
-                    <p className="text-3xl font-black text-gray-200 md:text-6xl">
+                    <p className="text-3xl font-black text-gray-200 md:text-5xl">
                       ---
                     </p>
                   </div>
                 )
               )}
+
             </div>
           </section>
         </div>
-
-        {/* FOOTER - OPTIONAL */}
-        {/*
-        <footer className="mt-2 flex shrink-0 items-center justify-center gap-2 text-xs font-semibold md:mt-3 md:text-sm">
-          {audioEnabled ? (
-            <>
-              <Volume2
-                size={16}
-                className="text-emerald-600"
-              />
-
-              <span className="text-emerald-700">
-                Voice announcements enabled
-              </span>
-            </>
-          ) : (
-            <>
-              <VolumeX
-                size={16}
-                className="text-orange-500"
-              />
-
-              <span className="text-orange-600">
-                Click ENABLE VOICE to activate announcements
-              </span>
-            </>
-          )}
-        </footer>
-        */}
       </div>
     </main>
   );

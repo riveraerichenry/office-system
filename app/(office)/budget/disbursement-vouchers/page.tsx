@@ -290,7 +290,6 @@ export default function DisbursementVouchersPage() {
             Number(obr.obligation_amount) > 0
         );
 
-      // An empty OBR list is valid.
       setObrs(records);
 
       return records;
@@ -331,7 +330,6 @@ export default function DisbursementVouchersPage() {
         );
       }
 
-      // Trust-remittance DVs do not have OBR items.
       return {
         ...detail,
         items: Array.isArray(detail.items)
@@ -491,6 +489,7 @@ export default function DisbursementVouchersPage() {
 
   // ============================================================
   // CREATE REGULAR DV
+  // AFTER SUCCESS, ASK WHETHER TO ASSIGN A CHECK
   // ============================================================
 
   const createDV = async (data: DVFormData) => {
@@ -516,18 +515,42 @@ export default function DisbursementVouchersPage() {
       );
     }
 
+    // The creation API returns the newly created DV in json.data.
+    const createdDVId = json.data?.id;
+
+    if (!createdDVId) {
+      throw new Error(
+        "DV was saved, but the server did not return its ID."
+      );
+    }
+
+    // Close the creation modal.
     setOpen(false);
 
+    // Refresh the DV list.
     await fetchRows();
 
-    await Swal.fire({
+    // Retrieve the complete DV details.
+    const detail = await fetchDVDetails(String(createdDVId));
+
+    // Ask the user whether to assign a check.
+    const result = await Swal.fire({
       icon: "success",
-      title: "DV saved",
-      text:
-        "Disbursement voucher has been recorded. No check was issued.",
-      timer: 1800,
-      showConfirmButton: false,
+      title: "DV Successfully Created",
+      text: `DV ${detail.dv_no} has been recorded. Do you want to assign a check now?`,
+      showCancelButton: true,
+      confirmButtonText: "Yes, Assign Check",
+      cancelButtonText: "No, Later",
+      confirmButtonColor: "#6689A5",
+      cancelButtonColor: "#64748b",
+      reverseButtons: true,
+      allowOutsideClick: false,
     });
+
+    if (result.isConfirmed) {
+      // Open the existing CheckAssignModal with this DV.
+      await handleIssueCheck(detail);
+    }
   };
 
   // ============================================================
@@ -539,8 +562,6 @@ export default function DisbursementVouchersPage() {
     try {
       await fetchObrs();
 
-      // Always open after a successful API response,
-      // even if the returned OBR array is empty.
       setOpen(true);
     } catch (error) {
       await Swal.fire({

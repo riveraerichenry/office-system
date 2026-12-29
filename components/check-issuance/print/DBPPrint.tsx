@@ -25,7 +25,7 @@ const dbp_LAYOUT = {
   date: {
     month: {
       x: 149,
-      y: 15,
+      y: 14,
       width: 15,
       fontSize: 10,
       letterSpacing: "4px",
@@ -33,7 +33,7 @@ const dbp_LAYOUT = {
 
     day: {
       x: 162,
-      y: 15,
+      y: 14,
       width: 15,
       fontSize: 10,
       letterSpacing: "4px",
@@ -41,7 +41,7 @@ const dbp_LAYOUT = {
 
     year: {
       x: 176,
-      y: 15,
+      y: 14,
       width: 30,
       fontSize: 10,
       letterSpacing: "4px",
@@ -49,42 +49,43 @@ const dbp_LAYOUT = {
   },
 
   payee: {
-    x: 25,
+    x: 26,
     y: 22,
     width: 270,
-    fontSize: 14,
+    fontSize: 11,
     letterSpacing: "0px",
   },
 
   amount: {
     x: 165,
-    y: 23,
+    y: 22,
     width: 70,
     fontSize: 11,
     letterSpacing: "0px",
   },
 
   words: {
-    x: 25,
-    y: 32,
-    width: 280,
-    fontSize: 12,
-    letterSpacing: "0px",
-  },
+  x: 25,
+  y: 30,
+  width: 280,
+  fontSize: 10,
+  fontWeight: 10,
+  letterSpacing: "0px",
+},
 
   // FIRST SIGNATORY
   signatory1: {
     name: {
       x: 60,
-      y: 52,
+      y: 46,
       width: 110,
-      fontSize: 11,
+      fontSize: 10,
       letterSpacing: "0px",
     },
 
     position: {
       x: 57,
-      y: 56,
+      y: 50,
       width: 110,
       fontSize: 9,
       letterSpacing: "0px",
@@ -95,15 +96,15 @@ const dbp_LAYOUT = {
   signatory2: {
     name: {
       x: 117,
-      y: 52,
+      y: 46,
       width: 110,
-      fontSize: 11,
+      fontSize: 10,
       letterSpacing: "0px",
     },
 
     position: {
       x: 117,
-      y: 56,
+      y: 50,
       width: 110,
       fontSize: 9,
       letterSpacing: "0px",
